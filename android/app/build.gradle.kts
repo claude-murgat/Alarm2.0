@@ -91,28 +91,20 @@ android {
             isMinifyEnabled = false
             // null si les variables d'env ne sont pas la (build local) -> unsigned.
             signingConfig = signingConfigs.findByName("release")
-            // Cluster prod a 7 noeuds (cf .env.prod.node* + docs/PROVISIONING_ONSITE.md §22bis).
+            // Cluster prod a 5 noeuds depuis le jour du demenagement (cf .env.prod.node3..7, INV-090).
             // 2026-11-24 (decision proprietaire, INV-199 / INV-ANDROID-402) : facade en tete,
             // https://alarme.charlesmurgat.com = n'importe quel noeud sain, en 4G comme sur un
             // LAN. Puis NODE3 en direct (secours si le VPS facade tombe), puis les LAN (Internet
             // coupe sur un site). Compromis : en 4G, facade et NODE3 en panne, l'app parcourt
-            // les 6 URL LAN mortes avant de reessayer la facade.
-            // IP LAN Izeron mises a jour 2026-10-12 (demenagement de juin :
-            // 172.16.1.120/.121 -> 192.168.1.50/.51). Beaufort ajoute 2026-10-30
-            // (decision proprietaire) : 172.16.1.120/.121 sont desormais alarm-1/-2,
-            // la PROD de Beaufort (node4/node5) — le cluster de test n'existe plus,
-            // d'ou la suppression du build type `clustertest` le meme jour.
-            // 2026-11-05 (decision proprietaire) : 7 noeuds. alarm-1/-2 passent en .118/.119 ;
-            // alarm-3/-4 (node6/node7) prennent .120/.121.
+            // les 4 URL LAN mortes avant de reessayer la facade.
+            // 2026-11-30 (decision proprietaire, jour du demenagement) : alarm-3/-4 a Izeron en
+            // 192.168.1.120/.121 (Izeron d'abord : 2 des 3 voteurs etcd) ; onsite-1/-2
+            // (192.168.1.50/.51) retires, alarm-3/-4 quittent 172.16.1.120/.121 de Beaufort.
             buildConfigField("String", "BACKEND_URLS", "\"" + listOf(
                 "https://alarme.charlesmurgat.com/",                        // facade (tout noeud sain)
                 "http://51.210.105.102:8000/",                              // NODE3 cloud OVH, en direct
-                // onsite-1/-2 Izeron (node1/node2) : bientôt obsolètes
-                "http://192.168.1.50:8000/", "http://192.168.1.51:8000/",
-                "http://172.16.1.118:8000/", "http://172.16.1.119:8000/",   // alarm-1/-2 Beaufort (node4/node5)
-                // alarm-3/-4 (node6/node7) : futurs noeuds d'Izeron, sur le LAN de Beaufort
-                // tant qu'ils n'ont pas déménagé (leur IP changera alors : nouvel APK)
-                "http://172.16.1.120:8000/", "http://172.16.1.121:8000/"
+                "http://192.168.1.120:8000/", "http://192.168.1.121:8000/", // alarm-3/-4 Izeron (node6/node7)
+                "http://172.16.1.118:8000/", "http://172.16.1.119:8000/"    // alarm-1/-2 Beaufort (node4/node5)
             ).joinToString(",") + "\"")
         }
     }

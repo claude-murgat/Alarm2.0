@@ -1,8 +1,10 @@
-"""INV-ANDROID-402 (revise le 2026-11-24) : ordre d'essai des backends de l'APK release.
+"""INV-ANDROID-402 (revise le 2026-11-30, etat du jour du demenagement) : ordre d'essai des backends de l'APK release.
 
 Decision du proprietaire du 2026-11-24 (INV-199) : la facade https://alarme.charlesmurgat.com (n'importe
-quel noeud sain) en tete, NODE3 en direct ensuite, les URL LAN en dernier. Espresso (test34) tourne sur
-le build debug et ne voit jamais la liste release : seul ce test la verifie, en lisant build.gradle.kts.
+quel noeud sain) en tete, NODE3 en direct ensuite, les URL LAN en dernier. 2026-11-30 : alarm-3/-4 a
+Izeron en 192.168.1.120/.121, onsite-1/-2 retires (plus de 192.168.1.50/.51 ni de 172.16.1.120/.121).
+Espresso (test34) tourne sur le build debug et ne voit jamais la liste release : seul ce test la verifie,
+en lisant build.gradle.kts.
 Les notes de la release GitHub (android-release.yml) annoncent la meme liste, dans le meme ordre.
 """
 import pathlib
@@ -19,9 +21,8 @@ RELEASE_WORKFLOW = (REPO / ".github/workflows/android-release.yml").read_text(en
 
 FACADE = "https://alarme.charlesmurgat.com/"
 NODE3 = "http://51.210.105.102:8000/"
-LAN = ["http://192.168.1.50:8000/", "http://192.168.1.51:8000/",      # onsite-1/-2 (Izeron)
-       "http://172.16.1.118:8000/", "http://172.16.1.119:8000/",      # alarm-1/-2 (Beaufort)
-       "http://172.16.1.120:8000/", "http://172.16.1.121:8000/"]      # alarm-3/-4 (Beaufort avant le demenagement)
+LAN = ["http://192.168.1.120:8000/", "http://192.168.1.121:8000/",    # alarm-3/-4 (Izeron, voteurs)
+       "http://172.16.1.118:8000/", "http://172.16.1.119:8000/"]      # alarm-1/-2 (Beaufort)
 
 
 def release_urls():
