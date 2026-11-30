@@ -255,11 +255,17 @@ jobs:
         # -accel auto : utilise KVM si dispo, fallback software sinon.
         # -read-only : evite les modifications du userdata cumulees entre runs
         # qui pourraient causer du flake (state pollution).
+        # UN demarrage a froid a la fois : lances ensemble (3 x 2 coeurs sur une VM a 4 vCPU), un emulateur
+        # deja demarre se tuait sur « detected a hanging thread 'QEMU2 CPU0 thread'. No response for 15 s »
+        # -> « device 'emulator-5552' not found » a l'install (Tier 4 rouge 4 nuits sur 6, 2026-11-26..30).
+        timeout-minutes: 30
         run: |
           set -eu
           mkdir -p reports
+          adb start-server
           for port in $EMULATOR_PORTS; do
             avd_name="alarm_${port}"
+            serial="emulator-${port}"
             echo "Booting ${avd_name} on port ${port}..."
             nohup emulator -avd "$avd_name" -port "$port" \
               -no-window -no-audio -no-boot-anim \
@@ -269,7 +275,9 @@ jobs:
               -read-only \
               > "reports/emulator-${port}.log" 2>&1 &
             echo "  PID=$!"
-            sleep 5
+            timeout 900 bash -c "until [ \"\$(adb -s $serial shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 5; done" \
+              || { echo "::error::${serial} pas boote apres 900s"; exit 1; }
+            echo "  ${serial} boot_completed"
           done
 
       - name: Wait for emulators to fully boot
