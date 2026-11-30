@@ -265,16 +265,20 @@ jobs:
           adb start-server
           # Machine partagee (runners CI, autres projets) : un demarrage a froid sur une machine deja chargee
           # tuait les emulateurs deja demarres (run 46431060105 : charge 15 sur 4 vCPU). On attend une charge
-          # 1 min < nproc - 1 (15 min au plus avant le 1er emulateur, 5 min avant les suivants), puis on tente quand meme.
+          # 1 min < nproc - 1 et >= 3 Gio de memoire disponible (1 AVD = 2 Gio + ~0,5 Gio QEMU) : run 46438086008, les 3 emulateurs
+          # figes 17 s en meme temps au boot du 3e (swap pleine, PSI memory full). 15 min au plus avant le 1er, 5 min avant les
+          # suivants, puis on tente quand meme.
           wait_calm() {  # <nombre d essais de 30 s>
             max=$(( $(nproc) - 1 ))
             for i in $(seq "$1"); do
               load=$(cut -d' ' -f1 /proc/loadavg)
-              awk -v l="$load" -v m="$max" 'BEGIN { exit !(l < m) }' && { echo "  charge $load < $max"; return 0; }
-              [ $((i % 10)) = 1 ] && echo "  charge $load >= $max, attente d'une machine calme..."
+              mem=$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+              etat="charge $load (max $max), memoire disponible ${mem} Mio (min 3072)"
+              awk -v l="$load" -v m="$max" 'BEGIN { exit !(l < m) }' && [ "$mem" -ge 3072 ] && { echo "  $etat : OK"; return 0; }
+              [ $((i % 10)) = 1 ] && echo "  $etat : attente d'une machine calme..."
               sleep 30
             done
-            echo "::warning::machine toujours chargee ($(cut -d" " -f1 /proc/loadavg)), on demarre quand meme"
+            echo "::warning::machine toujours chargee ($etat), on demarre quand meme"
           }
           tries=30   # 15 min avant le 1er emulateur
           for port in $EMULATOR_PORTS; do
