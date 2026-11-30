@@ -12,8 +12,8 @@ Cible (décision du propriétaire du 2026-11-05 ; remplace le plan du 2026-10-22
 | OVH | 51.210.105.102 | node3 | 10.99.0.1 | OVH | voteur etcd + relais WireGuard |
 | alarm-1 | 172.16.1.118 | node4 | 10.99.0.4 | Beaufort | non votant + passerelle Beaufort ; **reste à Beaufort** |
 | alarm-2 | 172.16.1.119 | node5 | 10.99.0.5 | Beaufort | non votant ; **reste à Beaufort** |
-| alarm-3 | 192.168.1.X (à fixer) | node6 | 10.99.0.6 | Izeron | **voteur etcd** + Patroni + backend + passerelle Izeron (jour du déménagement) |
-| alarm-4 | 192.168.1.Y (à fixer) | node7 | 10.99.0.7 | Izeron | **voteur etcd** + Patroni + backend + passerelle Izeron (jour du déménagement) |
+| alarm-3 | 192.168.1.120 (172.16.1.120 à Beaufort avant) | node6 | 10.99.0.6 | Izeron | **voteur etcd** + Patroni + backend + passerelle Izeron (jour du déménagement) |
+| alarm-4 | 192.168.1.121 (172.16.1.121 à Beaufort avant) | node7 | 10.99.0.7 | Izeron | **voteur etcd** + Patroni + backend + passerelle Izeron (jour du déménagement) |
 
 - alarm-3 et alarm-4 rejoignent le cluster comme **non votants** node6 / node7 ([dernière section](#ajouter-un-nœud-non-votant-patroni--backend-sans-etcd)). Ils sont affichés « Izeron » dès maintenant, alors qu'ils sont **physiquement à Beaufort jusqu'au déménagement** : le panneau Résilience et la panne contrôlée (`site:izeron`) les comptent à Izeron (limite assumée, INV-161).
 - onsite-1 / onsite-2 restent voteurs etcd et en service jusqu'au déménagement ; l'interface les marque « bientôt obsolète » (`retiring_nodes`, INV-161). **Décision du propriétaire du 2026-11-05 (INV-090)** : les voteurs ne changent que **le jour du déménagement** : node6 / node7 deviennent voteurs (`etcdctl member add`, un à la fois), node1 / node2 sont retirés d'etcd ; état final 3 voteurs node3, node6, node7. Runbook « Jour du déménagement » et configuration finale : PR brouillon dédiée, à ne fusionner que ce jour-là. **Pas avant** : tant qu'alarm-3/4 sont à Beaufort, tout passe par le relais NODE3, et 5 voteurs (dont 2 à Beaufort) perdraient le leader si OVH tombe. Avant le déménagement, le panneau Résilience montrait ce qu'il corrige : ligne « Legacy débranché (node1 + node2) », sans leader (INV-175) ; elle disparaît avec `retiring_nodes` vide. Les §0-§5 ci-dessous décrivent le remplacement d'un voteur à `NODE_NAME` et IP WireGuard constants.
@@ -147,7 +147,7 @@ Ordre conseillé (son site d'abord, OVH ensuite, l'autre site en dernier) — **
 
 ## Jour du déménagement : onsite-1/2 retirés, alarm-3/4 voteurs à Izeron
 
-**État final** (décision du propriétaire du 2026-11-05, INV-090) : **3 voteurs etcd node3 (OVH), node6 (alarm-3), node7 (alarm-4)**, quorum 2 ; node4/node5 (Beaufort) non votants ; onsite-1/onsite-2 (node1/node2) retirés d'etcd, de Patroni et du CD. alarm-3 et alarm-4 ont chacun modem et Arduino (passerelles d'Izeron, INV-193) et un pair WireGuard LAN direct l'un vers l'autre (décision du 2026-11-23). La PR qui porte cet état (#299, « NE PAS FUSIONNER AVANT LE JOUR J ») n'est fusionnée qu'à l'étape 6.
+**État final** (décision du propriétaire du 2026-11-05, INV-090) : **3 voteurs etcd node3 (OVH), node6 (alarm-3), node7 (alarm-4)**, quorum 2 ; node4/node5 (Beaufort) non votants ; onsite-1/onsite-2 (node1/node2) retirés d'etcd, de Patroni et du CD. alarm-3 et alarm-4, à Izeron en `192.168.1.120` et `192.168.1.121` (décision du 2026-11-30), ont chacun modem et Arduino (passerelles d'Izeron, INV-193) et un pair WireGuard LAN direct l'un vers l'autre (décision du 2026-11-23). Façade publique (INV-199) sans onsite-1/2 ; app : façade, NODE3, LAN d'Izeron puis de Beaufort (INV-ANDROID-402, APK publié à l'étape 8). La PR qui porte cet état (#299, « NE PAS FUSIONNER AVANT LE JOUR J ») n'est fusionnée qu'à l'étape 6.
 
 Notation (sur NODE3) :
 ```bash
@@ -159,14 +159,20 @@ Marge = nombre de voteurs etcd qu'on peut encore perdre sans perdre le quorum. A
 **Répétée pour de vrai le 2026-11-06** (commentaire de la PR #299) : cluster jetable, image prod `alarm-patroni:stable` (Patroni 4.1.5), etcd v3.5.17, etcd et Patroni de node1, node2, node3 et Patroni de node4 à node7 sur les IP WireGuard de la prod, sonde d'écriture sur le leader chaque seconde. Les commandes ci-dessous sont celles qui ont tourné. Durées mesurées en réseau local : y ajouter la latence du mesh et le temps de passer d'une machine à l'autre. Non répétés : WireGuard (relais NODE3, changement d'IP LAN, pair LAN), timers systemd, scripts CD (redéploiement simulé dans le même ordre), backends, passerelles, alarmes de test.
 **Durées de la prod** : la répétition tournait avec `ttl` 20 / `loop_wait` 8 ; la prod est à **30 / 10 / 10** (`retry_timeout`, INV-188 amendé le 2026-11-09). Liste des membres etcd relue par Patroni toutes les ttl × 10 = **~300 s** (200 s en répétition) ; membre arrêté proprement oublié de `$P list` en **~30 s** (~20 s en répétition).
 
-**Décisions du propriétaire encore ouvertes** (à trancher avant le jour J) :
-- **IP LAN d'Izeron** d'alarm-3 et d'alarm-4 : notées `192.168.1.X` et `192.168.1.Y` ci-dessous. Libres sur le LAN d'Izeron (hors plage DHCP de la box ; pas .50/.51 tant qu'onsite-1/2 sont branchés).
-- **APK** (ci-dessous) : nouvelles IP, ou reprise de .50/.51.
-- **Façade `wg1`** (VPS 51.77.222.190 → onsite-1/2, `infra/onsite/peers.md`) : encore utilisée ? La repointer ou la retirer.
+**Décisions du propriétaire** :
+- **IP LAN d'Izeron** (2026-11-30) : alarm-3 = **`192.168.1.120`**, alarm-4 = **`192.168.1.121`** (`/24`, passerelle `192.168.1.1`).
+- **APK** (2026-11-30) : la liste finale des backends est dans cette PR (INV-ANDROID-402 : façade, NODE3, `192.168.1.120`/`.121`, `172.16.1.118`/`.119`) ; elle part avec la release qui suit la fusion (étape 8).
+- **Façade publique** (INV-199, #361) : elle reste. Ses membres onsite-1/2 (`10.200.0.5`/`.6`) sont retirés à l'étape 5 ; alarm-3/4 gardent leurs adresses `wg1` `10.200.0.9`/`.10` (voir l'étape 1).
 
 **Prérequis** :
 - Aucune alarme active ; `$E endpoint health --cluster` → node1, node2, node3 sains ; `$P list` → node6/node7 « replica » `streaming`.
-- **APK publié avant le jour J** (PR Android séparée, hors de cette PR) : `BACKEND_URLS` (`android/app/build.gradle.kts`) liste aujourd'hui onsite-1/2 (192.168.1.50/.51) et alarm-3/4 sur le LAN de Beaufort (172.16.1.120/.121). Sans nouvel APK, l'app au WiFi d'Izeron ne joint plus que NODE3 (par Internet). Au choix du propriétaire : les nouvelles IP `192.168.1.X/.Y` (APK avant le jour J), ou alarm-3/4 reprennent .50/.51 après l'étape 5 (aucun APK, mais un second `60-change-ip.sh`, donc un second redémarrage de chacun des deux voteurs : un à la fois, marge 0 pendant chacun).
+- **`192.168.1.120` et `.121` libres à Izeron**. `60-change-ip.sh` refuse une adresse qui répond déjà, mais il tourne à Beaufort, où le LAN d'Izeron n'est pas joignable : il ne voit donc pas un conflit à Izeron. Vérifier avant, depuis onsite-1 ou onsite-2 (sur le LAN d'Izeron) :
+  ```bash
+  for ip in 192.168.1.120 192.168.1.121; do ping -c2 -W1 $ip; ip neigh show $ip; done
+  #   attendu pour chacune : 100% packet loss, et ip neigh vide, FAILED ou INCOMPLETE (aucune adresse MAC : personne ne la porte)
+  ```
+  Et, dans l'interface de la box d'Izeron, que `.120` et `.121` sont **hors de la plage DHCP** (sinon les réserver, ou réduire la plage) : un appareil pourrait les recevoir plus tard.
+- **APK** : l'APK en service (1.9.12, 1.9.13) essaie la façade, NODE3, puis onsite-1/2 (`192.168.1.50`/`.51`, morts après l'étape 5), alarm-1/2, et alarm-3/4 sur le LAN de Beaufort (`172.16.1.120`/`.121`, morts après l'étape 1). Pendant et après le jour J, il joint donc le cluster par la façade ou NODE3 (Internet) ; seul le secours LAN d'Izeron sans Internet manque, jusqu'au nouvel APK de l'étape 8.
 - **Pair WireGuard LAN alarm-3 ↔ alarm-4** en place à Beaufort (`infra/onsite/peers.md`) : sur alarm-3, `sudo wg show wg0` → pair `10.99.0.7/32`, endpoint `172.16.1.121:51820`, poignée de main récente ; `ping -c3 10.99.0.7` < 1 ms (par NODE3 : ~30 ms).
 - Matériel d'Izeron prêt : un modem (avec SIM) et un Arduino par machine, alarm-3 et alarm-4, et le câblage du contact sec. `/etc/alarm-gateway.env` d'alarm-3/4 : `GATEWAY_SITE=izeron` (déjà posé, INV-182).
 - Aucune autre fusion sur master d'ici l'étape 6 : l'étape 6 vérifie que chaque machine est au commit de cette PR.
@@ -175,13 +181,13 @@ Marge = nombre de voteurs etcd qu'on peut encore perdre sans perdre le quorum. A
 Marge : 3 voteurs (node1, node2, node3), quorum 2 → **marge 1**.
 
 **1. alarm-3 puis alarm-4 à Izeron (toujours non votants), une machine à la fois.**
-- À Beaufort, sur alarm-3 (alarm-4 : `192.168.1.Y`) :
+- À Beaufort, sur alarm-3 (alarm-4 : `192.168.1.121/24`) :
   ```bash
   cat /etc/resolv.conf; grep dns- /etc/network/interfaces   # noter le résolveur de la box de Beaufort
-  sudo bash /opt/alarm/scripts/provision/60-change-ip.sh 192.168.1.X/24 192.168.1.1
+  sudo bash /opt/alarm/scripts/provision/60-change-ip.sh 192.168.1.120/24 192.168.1.1
   ```
-  Elle redémarre 5 s après, hors réseau (mauvais sous-réseau à Beaufort) : sans gravité, ce n'est pas un voteur (node6 absent de `$P list`). L'éteindre (appui court sur le bouton marche), la transporter, la brancher au LAN d'Izeron. Le script ne vérifie l'absence de conflit d'adresse qu'à Beaufort : choisir une IP réellement libre à Izeron.
-- À Izeron, sur alarm-3 (`ssh alarm@192.168.1.X` ; sur le poste `ssh-keygen -R 172.16.1.120`) :
+  Elle redémarre 5 s après, hors réseau (mauvais sous-réseau à Beaufort) : sans gravité, ce n'est pas un voteur (node6 absent de `$P list`). L'éteindre (appui court sur le bouton marche), la transporter, la brancher au LAN d'Izeron. Absence de conflit à Izeron : vérifiée dans les prérequis (le script ne la voit pas depuis Beaufort).
+- À Izeron, sur alarm-3 (`ssh alarm@192.168.1.120` ; sur le poste `ssh-keygen -R 172.16.1.120` ; alarm-4 : `192.168.1.121`, `ssh-keygen -R 172.16.1.121`) :
   ```bash
   sudo bash /opt/alarm/scripts/provision/10-harden.sh   # ufw : SSH et 8000 (apps Android) ouverts à 192.168.1.0/24
   docker network inspect node6_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
@@ -191,8 +197,9 @@ Marge : 3 voteurs (node1, node2, node3), quorum 2 → **marge 1**.
   ```
   DNS : `60-change-ip.sh` ne touche pas au DNS. Dans `/etc/resolv.conf` (et une éventuelle ligne `dns-nameservers` de `/etc/network/interfaces`), remplacer le résolveur de la box de Beaufort par `192.168.1.1`. Sinon chaque requête attend la box absente avant 1.1.1.1 (tirage des images, emails).
   Le tunnel vers NODE3 se rétablit seul (roaming, `PersistentKeepalive`) : `$P list` → node6 `streaming`, lag ~0 (répété : 3 s après le redémarrage de son Patroni).
+  Façade (`wg1`, INV-199) : **rien à faire**. alarm-3/4 gardent `10.200.0.9`/`.10` : leur `wg1` vise l'IP publique du VPS (`51.77.222.190:51820`) et le VPS n'a pas d'`Endpoint` pour eux, donc le tunnel repart seul de la nouvelle IP (`PersistentKeepalive 25`). Vérifier : `sudo wg show wg1 latest-handshakes` (< 2 min), puis `sudo alarm-node-check | grep wg1` → `wg1`, `wg1_facade`, `wg1_ufw` OK.
 - Même chose pour alarm-4. Entre les deux, le pair LAN `/32` d'alarm-3 vers alarm-4 vise une IP périmée : le trafic node6 ↔ node7 est **perdu** (il ne retombe pas sur le relais). Sans effet tant qu'ils ne votent pas, mais à réparer **avant l'étape 2**.
-- **Pair LAN repointé** (les deux ont changé d'IP, WireGuard ne retrouve pas seul le chemin direct, `docs/STANDARD_MACHINE.md` §9.3) : dans `/etc/wireguard/wg0.conf`, sur alarm-3 `Endpoint = 192.168.1.Y:51820` (pair `10.99.0.7/32`), sur alarm-4 `Endpoint = 192.168.1.X:51820` (pair `10.99.0.6/32`), puis sur chacun `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` (en root : `wg0.conf` est en 600). Vérifier : `sudo wg show wg0 latest-handshakes`, `ping -c3 10.99.0.7` depuis alarm-3 < 1 ms.
+- **Pair LAN repointé** (les deux ont changé d'IP, WireGuard ne retrouve pas seul le chemin direct, `docs/STANDARD_MACHINE.md` §9.3) : dans `/etc/wireguard/wg0.conf`, sur alarm-3 `Endpoint = 192.168.1.121:51820` (pair `10.99.0.7/32`, avant `172.16.1.121`), sur alarm-4 `Endpoint = 192.168.1.120:51820` (pair `10.99.0.6/32`, avant `172.16.1.120`), puis sur chacun `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` (en root : `wg0.conf` est en 600). Vérifier : `sudo wg show wg0 latest-handshakes`, `ping -c3 10.99.0.7` depuis alarm-3 < 1 ms.
 - **Passerelles d'Izeron, sans trou de SMS ni d'appel** (INV-193 : plusieurs modems par site, chaque SMS et appel réservé par une seule passerelle) : brancher modem et Arduino sur alarm-3 **et** sur alarm-4, contact sec câblé, **avant** de retirer ceux d'onsite-2 (ils restent jusqu'à l'étape 5). Onglet Cluster (INV-192) : modem `ok` et contact « fermé » pour alarm-3 et alarm-4 ; en-tête : Izeron « 3/3 » (INV-158). Un Arduino déplacé ou neuf n'alarme qu'après avoir lu son contact **fermé** une fois (INV-198) ; le site d'une alarme est celui de la machine (`GATEWAY_SITE`). Faire une **alarme de test** à Izeron (SMS + appel). Un seul jeu de matériel : le déplacer d'onsite-2 vers alarm-3 (quelques minutes sans SMS ni appel à Izeron) et enregistrer `gateway_hosts` = `alarm-3:node6,alarm-1:node4` à l'étape 6.
 Marge etcd inchangée : **marge 1**.
 
@@ -236,7 +243,9 @@ $E endpoint health --cluster              # node3, node6, node7 sains
 - Un etcd retiré s'arrête seul (`the member has been permanently removed from the cluster`, code 0 ; en prod, `restart: unless-stopped` le relancera en boucle, non répété, sans effet sur les autres : `docker compose … down` à l'étape 5 l'arrête). Si c'était le leader etcd : réélection en ~1-2 s, sans effet sur Patroni (aucune écriture perdue).
 - Les Patroni de node1/node2 continuent en replicas `streaming` (ils joignent etcd par 10.99.0.1 et les membres découverts, voir ci-dessous).
 
-**5. Débrancher onsite-1 et onsite-2** : sur chacune, `docker compose --env-file .env.prod.nodeN -p nodeN down` et `sudo systemctl disable --now alarm-sms-gateway`, débrancher le modem et l'Arduino d'onsite-2, puis arrêt de la machine. Patroni les oublie (arrêt propre : absents de `$P list` en ~30 s en prod). Ils ne votent plus : **marge 1**, aucune écriture perdue.
+**5. Débrancher onsite-1 et onsite-2.**
+- **Façade d'abord** (VPS `51.77.222.190`, root, après la sauvegarde de [`infra/facade/README.md`](../infra/facade/README.md) ; « Retirer un nœud ») : supprimer les deux `BalancerMember` `http://10.200.0.5:8000` et `http://10.200.0.6:8000` de `/etc/apache2/conf-available/alarme-murgat-balancer.conf`, `apache2ctl configtest && systemctl reload apache2` ; puis leurs deux `[Peer]` (`AllowedIPs = 10.200.0.5/32`, `10.200.0.6/32`) de `/etc/wireguard/wg0.conf`, `wg syncconf wg0 <(wg-quick strip wg0)`. Ne toucher à rien d'autre (`.2` à `.4` ne sont pas à nous). Garder `.7` à `.10` (alarm-1 à alarm-4) et NODE3. Vérifier : `curl -s -o /dev/null -w '%{http_code}\n' https://alarme.charlesmurgat.com/health` → `200`.
+- Puis sur chacune, `docker compose --env-file .env.prod.nodeN -p nodeN down` et `sudo systemctl disable --now alarm-sms-gateway`, débrancher le modem et l'Arduino d'onsite-2, puis arrêt de la machine. Patroni les oublie (arrêt propre : absents de `$P list` en ~30 s en prod). Ils ne votent plus : **marge 1**, aucune écriture perdue.
 
 **Entre les étapes 5 et 6, `ETCD_HOSTS` des Patroni liste encore 10.99.0.1/.2/.3** (répété) :
 - Un Patroni **en marche** découvre seul les membres etcd (`use_proxies` désactivé) : Patroni 4.1.5 relit la liste des membres toutes les ttl × 10 (**~300 s** en prod) auprès d'un etcd joignable. Répété : etcd de NODE3 arrêté 4 min après l'étape 5 → leader conservé, aucune écriture perdue (les Patroni n'utilisaient plus que .6/.7). Rien à faire.
@@ -271,7 +280,12 @@ $E endpoint health --cluster              # node3, node6, node7 sains
 - CD : passage suivant `success` sur les 5 nœuds ; relancer `alarm-chaos.timer` s'il l'était (après réinstallation d'`alarm-chaos.sh`).
 - Passerelles (alarm-1 à alarm-4) : dans `/etc/alarm-gateway.env`, **vider** `NODE2_URL=` et `NODE3_URL=` (10.99.0.2/.3) **sans supprimer les lignes** : une ligne vide est ignorée, une ligne absente donnerait le défaut de dev `localhost:8001/8002` (et l'`install.sh` d'avant cette PR la remettait à .2/.3). Sinon 3 s perdues par nœud mort à chaque recherche du primary (INV-174). Ordre conseillé : tableau ci-dessus. Puis `sudo systemctl restart alarm-sms-gateway`.
 - NODE3 : retirer les pairs WireGuard 10.99.0.2/.3 de `/etc/wireguard/wg0.conf`, puis `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'`.
-- App Android : au WiFi d'Izeron, l'app joint alarm-3/4 (APK des prérequis).
+- Façade : `curl -s -o /dev/null -w '%{http_code}\n' https://alarme.charlesmurgat.com/health` → `200` ; sur le VPS, plus de `10.200.0.5`/`.6` (`grep -c '10\.200\.0\.[56][/:]' /etc/apache2/conf-available/alarme-murgat-balancer.conf /etc/wireguard/wg0.conf` → `0` pour chacun).
+
+**8. Publier l'APK du jour J** (après l'étape 7, CD `success`). Les téléphones gardent l'ancienne liste de backends tant que ce n'est pas fait (prérequis « APK »).
+- PR qui ne change que `VERSION` (version suivante, ex. `1.9.13` → `1.9.14` si rien n'a été publié d'ici là), fusion, puis `git tag vX.Y.Z <commit de fusion> && git push origin vX.Y.Z` (`CLAUDE.md`, « Faire une release »). `android-release.yml` publie l'APK (il refuse si `VERSION` ≠ tag) ; ses notes listent les 6 backends (INV-ANDROID-402). Cette fusion redéploie les 5 nœuds comme toute fusion (nouvelle `VERSION` affichée, INV-164).
+- Les téléphones se mettent à jour par le bandeau du tableau de bord (INV-ANDROID-705).
+- Vérifier : un téléphone à jour affiche la nouvelle version (menu) ; au WiFi d'Izeron, son navigateur ouvre `http://192.168.1.120:8000/health` et `http://192.168.1.121:8000/health` (secours LAN : ufw de `10-harden.sh` ouvre `8000` au LAN d'Izeron).
 
 **Retour arrière** (répété) : avant l'étape 4, `$E member remove <ID7>` puis `<ID6>` (promus ou encore learners ; l'etcd retiré s'arrête seul, code 0), puis sur alarm-4 et alarm-3 `docker compose --env-file .env.prod.nodeN -p nodeN rm -sf etcd && docker volume rm nodeN_etcd_data` : on retrouve node1, node2, node3 sains. Après l'étape 4, revenir en arrière = ré-ajouter onsite-1/2 comme de nouveaux voteurs (même procédure qu'à l'étape 2, volumes etcd vidés).
 

@@ -8,8 +8,8 @@
 # 10.99.0.0/24 vs 10.200.0.0/24).
 #
 # Adresses internes façade (plan complet : peers.md, STD_FACADE_PLAN de standard.env) :
-#   10.200.0.5 / .6 = onsite-1 / onsite-2 (cet exemple : onsite-2)
-#   10.200.0.7 à .10 = alarm-1 à alarm-4
+#   10.200.0.5 / .6 = onsite-1 / onsite-2, retirés le jour du déménagement
+#   10.200.0.7 à .10 = alarm-1 à alarm-4 (cet exemple : alarm-3)
 # Sert https://alarme.charlesmurgat.com (INV-199, infra/facade/).
 #
 # Roaming : aucun Endpoint déclaré côté OVH pour les onsite → le tunnel se
@@ -24,7 +24,7 @@
 [Interface]
 # Contenu de /etc/wireguard/wg1-privatekey (mode 600, jamais commit)
 PrivateKey = <PRIVATE_KEY_TO_FILL>
-Address = 10.200.0.6/24
+Address = 10.200.0.9/24
 # MTU 1280 : WG sur 4G/cellulaire drop les gros paquets à 1420 (constaté 2026-06-18,
 # failover 4G). 1280 passe partout (fibre + cellulaire), sans effet de bord sur fibre.
 MTU = 1280

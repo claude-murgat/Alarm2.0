@@ -127,8 +127,8 @@ NetworkManager) ; noyau 6.12. Pas de LVM : décision du standard, le §10 de `PR
 |---|---|---|---|---|---|---|---|
 | alarm-1 | node4 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.4 | `beaufort` | Beaufort | non votant |
 | alarm-2 | node5 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.5 | `beaufort` | Beaufort | non votant |
-| alarm-3 | node6 | 192.168.1.X/24 (à fixer ; 172.16.1.120/16 à Beaufort avant) | 192.168.1.1 | 10.99.0.6 | `izeron` | Izeron | voteur |
-| alarm-4 | node7 | 192.168.1.Y/24 (à fixer ; 172.16.1.121/16 avant) | 192.168.1.1 | 10.99.0.7 | `izeron` | Izeron | voteur |
+| alarm-3 | node6 | 192.168.1.120/24 (172.16.1.120/16 à Beaufort avant) | 192.168.1.1 | 10.99.0.6 | `izeron` | Izeron | voteur |
+| alarm-4 | node7 | 192.168.1.121/24 (172.16.1.121/16 avant) | 192.168.1.1 | 10.99.0.7 | `izeron` | Izeron | voteur |
 
 Hors standard, pour mémoire : NODE3 (node3, 51.210.105.102, 10.99.0.1), voteur et relais WireGuard ;
 onsite-1 (node1, 192.168.1.50, 10.99.0.2) et onsite-2 (node2, 192.168.1.51, 10.99.0.3), voteurs à
@@ -139,7 +139,7 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 ### 5.2. Réglages réseau
 
 - **IP fixe** par ifupdown (`/etc/network/interfaces`, `iface eno1 inet static`, `address` en
-  `/16` à Beaufort). Changer d'adresse : `60-change-ip.sh` (§9.3).
+  `/16` à Beaufort, en `/24` à Izeron). Changer d'adresse : `60-change-ip.sh` (§9.3).
 - **DNS** : `/etc/resolv.conf` = la box d'abord, puis `1.1.1.1` et `9.9.9.9` (INV-181, posés par
   `install.sh`).
 - **WireGuard** `wg0` : `10.99.0.N/24`, port 51820, MTU 1280, clé privée

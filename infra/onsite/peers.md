@@ -12,8 +12,8 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 | `10.99.0.3` | NODE2 onsite-2 — **retiré le jour du déménagement** | onsite-2.alarm.local | `192.168.1.51:51820` |
 | `10.99.0.4` | node4 alarm-1 (site beaufort, gateway) — **non votant etcd** | alarm-1 | derrière NAT `92.103.41.246`, relayé par NODE3 |
 | `10.99.0.5` | node5 alarm-2 (site beaufort) — **non votant etcd** | alarm-2 | derrière NAT `92.103.41.246`, relayé par NODE3 |
-| `10.99.0.6` | node6 alarm-3 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-3 | `192.168.1.X:51820` (LAN Izeron, IP à fixer ; `172.16.1.120` à Beaufort avant) ; relayé par NODE3, **pair LAN direct avec alarm-4** |
-| `10.99.0.7` | node7 alarm-4 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-4 | `192.168.1.Y:51820` (idem ; `172.16.1.121` avant) ; relayé par NODE3, **pair LAN direct avec alarm-3** |
+| `10.99.0.6` | node6 alarm-3 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-3 | `192.168.1.120:51820` (LAN Izeron ; `172.16.1.120` à Beaufort avant) ; relayé par NODE3, **pair LAN direct avec alarm-4** |
+| `10.99.0.7` | node7 alarm-4 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-4 | `192.168.1.121:51820` (idem ; `172.16.1.121` avant) ; relayé par NODE3, **pair LAN direct avec alarm-3** |
 
 > **Relais NODE3 (nœuds 4/5, 2026-10-27)** : le site beaufort ne joint pas directement le
 > LAN des onsite. Tout le trafic inter-sites passe par NODE3 en étoile : NODE3 route
@@ -73,7 +73,7 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 | 2026-05-09 | NODE3 (10.99.0.1) | onsite-2 (10.99.0.3) | 16.6 ms | retour bidirectionnel OK |
 | 2026-06-19 | onsite-1 (10.99.0.2) | onsite-2 (10.99.0.3) | 0.75 ms | LAN direct **rétabli** après déménagement — endpoints repointés `172.16.1.x` → `192.168.1.5x` |
 | 2026-06-19 | onsite-2 (10.99.0.3) | onsite-1 (10.99.0.2) | 0.99 ms | retour bidirectionnel OK (nouveau LAN) |
-| _jour J_ | alarm-3 (10.99.0.6) | alarm-4 (10.99.0.7) | _à mesurer_ (< 1 ms attendu) | LAN direct à Izeron, endpoints repointés `172.16.1.12x` → `192.168.1.X/Y` ; `sudo wg show wg0 latest-handshakes` + `ping -c3 10.99.0.7` |
+| _jour J_ | alarm-3 (10.99.0.6) | alarm-4 (10.99.0.7) | _à mesurer_ (< 1 ms attendu) | LAN direct à Izeron, endpoints repointés `172.16.1.120/.121` → `192.168.1.120/.121` ; `sudo wg show wg0 latest-handshakes` + `ping -c3 10.99.0.7` |
 
 ## Procédure d'ajout d'un peer
 
@@ -108,17 +108,12 @@ Template : [`wg1-facade.conf.example`](wg1-facade.conf.example).
 Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 (crée `wg1` **sans jamais toucher `wg0`**).
 
-> **Question ouverte (jour du déménagement)** : `wg1` n'existe que sur onsite-1/onsite-2, retirés le jour du
-> déménagement. Si le VPS façade sert encore l'UI, il perd ses deux backends : le repointer (nouvelles clés
-> `wg1` sur alarm-3/alarm-4, ou proxy vers NODE3) ou le retirer. À trancher par le propriétaire.
-
 ### Plan d'adressage façade
 | IP wg1 | Rôle | Hostname |
 |---|---|---|
 | `10.200.0.1/24` | VPS façade (interface **`wg0` sur le VPS**) | 51.77.222.190 |
 | `10.200.0.2` à `.4` | **autres clients du VPS, pas à nous** (`.4` sert `supervision.charlesmurgat.com`, une autre application : le lien des SMS d'alarme) — ne jamais toucher | — |
-| `10.200.0.5/24` | onsite-1 (alarme1) — **à retirer du VPS le jour du déménagement** | onsite-1.alarm.local |
-| `10.200.0.6/24` | onsite-2 (alarme2) — idem | onsite-2.alarm.local |
+| `10.200.0.5`, `.6` | onsite-1, onsite-2 : **retirés du VPS le jour du déménagement** (INV-199), jamais réattribuées | — |
 | `10.200.0.7/24` | alarm-1 (node4) | alarm-1 |
 | `10.200.0.8/24` | alarm-2 (node5) | alarm-2 |
 | `10.200.0.9/24` | alarm-3 (node6) | alarm-3 |
@@ -137,8 +132,6 @@ Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 ### Public keys wg1 (à déclarer comme peers **côté OVH**, AllowedIPs `10.200.0.X/32`)
 | IP wg1 | Public key | Date |
 |---|---|---|
-| `10.200.0.5` (alarme1) | `60EmMwaKi6lud6fJD1SPtgak6JQCw8kCIiPmwoQn8V8=` | 2026-06-18 |
-| `10.200.0.6` (alarme2) | `5OQWBUYeaaCQkk9wt6sCMwq7n9qdT1YhEnff/zN9yAA=` | 2026-06-18 |
 | `10.200.0.7` (alarm-1) | `yYk/1KeQC3w9jAcXjOXT4Pe9d5VZSrPdIzUIpuNKnyU=` | 2026-11-24 |
 | `10.200.0.8` (alarm-2) | `Pm6X5tAMdmmIRJQPOfBujI8xTkKdYhgRa3v/7qS8LDQ=` | 2026-11-24 |
 | `10.200.0.9` (alarm-3) | `taORhxa26CZCZvlB3QP6dn6GfKP2KVvnAeSxlYtUHm8=` | 2026-11-24 |
@@ -148,7 +141,7 @@ Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 UI + API alarme = backend FastAPI sur **port `8000`**, racine `/`, sur chaque
 nœud (le write-proxy INV-043/044 permet de servir l'UI depuis n'importe quel
 nœud, même replica). Depuis le 2026-11-24 (INV-199) : **`https://alarme.charlesmurgat.com`**
-→ Apache `balancer://alarme` sur le VPS, membres `10.200.0.5` à `.10` `:8000` et NODE3
+→ Apache `balancer://alarme` sur le VPS, membres `10.200.0.7` à `.10` `:8000` (`.5`/`.6`, onsite-1/2, retirés le jour du déménagement) et NODE3
 `51.210.105.102:8000` (IP publique, pas de `wg1`), santé `/health` toutes les 10 s,
 hors du pool après 2 échecs. Anciens noms `alarme1` / `alarme2.izeron.charlesmurgat.com`
 → `301` vers le nouveau.
@@ -159,6 +152,5 @@ hors du pool après 2 échecs. Anciens noms `alarme1` / `alarme2.izeron.charlesm
 - **Aucune règle ufw sur `wg1`** (alarm-1 à alarm-4, retirée le 2026-11-24) : le
   VPS relaie entre tous ses clients, `ufw allow in on wg1` ouvrait SSH et le reste à
   `.2`-`.4`. Le backend reste joignable (Docker publie `8000` sur `0.0.0.0`).
-  onsite-1 / onsite-2 ont encore la règle (historique, retirés au déménagement).
 - Le handshake reste **vide** tant que la clé publique du nœud n'est pas déclarée
   comme pair sur le VPS.

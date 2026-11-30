@@ -10,7 +10,8 @@ backends `:8000` du cluster.
 > **rien à voir** avec l'Alarme Murgat. Ne jamais toucher leurs vhosts ni leurs pairs.
 
 **Hors CI** : tout ce qui est décrit ici est **appliqué à la main** sur le VPS. Les fichiers de ce
-dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place) :
+dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place ;
+`BalancerMember` d'onsite-1/2 retirés le jour du déménagement) :
 rien ne vérifie qu'elles sont identiques au VPS ; faire un `diff` avant de s'en servir. Seul le côté
 nœud (`wg1`) est contrôlé chaque jour, par `alarm-node-check` (INV-186).
 
