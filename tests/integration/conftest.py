@@ -33,6 +33,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture(autouse=True)
+def _horloge_injectable_a_zero():
+    """Horloge injectable (backend.app.clock) a zero avant et apres chaque test. En ordre aleatoire (CI), un test
+    qui l'avancait sans la remettre faussait les suivants : test_site_dry_contact_inv195 vu a +3 h (2026-11-24),
+    laisse par test_inv018b_kpi_mttr (+3 h), d'autres laissaient +8 j, +70 j, +120 s."""
+    from backend.app import clock
+    clock.reset()
+    yield
+    clock.reset()
+
+
 @pytest.fixture(scope="session")
 def real_gateway_silence_check():
     """INV-172 : le tick de fond de quorum_monitor_loop (60 s, is_leader pose en SQLite) ne doit pas
