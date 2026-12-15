@@ -23,9 +23,12 @@ Seul `tier4-failback.yml` cible `alarm-android`.
 
 ## Setup actuel
 
-Cette installation tourne sur **une VM Proxmox dédiée** :
+Cette installation tourne sur **une VM Proxmox dédiée** `ci-runner` (172.16.1.117, user `murgat`), avec les
+4 runners Docker `alarm-ci` (`infra/runner/`). **Jamais sur `alarme-claude`** (poste partagé : sessions Claude, autres
+projets) : 3 émulateurs y figeaient la VM faute de mémoire (Tier 4 rouge 4 nuits sur 6, fin novembre 2026).
 - Hôte : Proxmox VE
-- VM : Debian 12 bookworm, 6 vCPU / 16 Gio RAM / 150 Gio disque
+- VM : Debian 13 trixie, 6 vCPU / 12 Gio RAM / 75 Go disque. 12 Gio suffisent parce que le Tier 4 (≈ 10,5 Gio :
+  3 AVD × ~2,5 Gio + cluster ~2 Gio + système) tourne seul la nuit ; les Tiers 1-3 de jour prennent ~6 Gio.
 - Nested virt activée côté Proxmox via `cpu: host` (flag `+vmx` exposé)
 - Vérification rapide dans la VM : `ls -l /dev/kvm` doit retourner un device char
   appartenant au groupe `kvm`, et `grep -E '(vmx|svm)' /proc/cpuinfo` doit matcher
@@ -46,7 +49,7 @@ Spec recommandée :
 | Ressource | Min | Recommandé | Raison |
 |---|---|---|---|
 | vCPU | 4 | 6-8 | 3 émulateurs + cluster docker |
-| RAM | 8 Gio | 12-16 Gio | 3 AVDs × 2 Gio + cluster ~2 Gio + OS + marge |
+| RAM | 12 Gio | 12-16 Gio | 3 AVDs × ~2,5 Gio (2 Gio + QEMU) + cluster ~2 Gio + OS ; 8 Gio fige la VM (swap, PSI memory) |
 | Disque | 40 Gio | 60-80 Gio | system-images Android (~5 Gio) + AVDs (~10 Gio) + Docker images (~15 Gio) + journaux |
 
 ### Étape 1 — Vérifier KVM dans la VM

@@ -83,7 +83,13 @@ Les runners se désenregistrent automatiquement de GitHub (mode ephemeral).
 
 ---
 
-## Migration vers VM OVH (jalon J10)
+## Hôte actuel : VM `ci-runner` (172.16.1.117)
+
+Depuis le 2026-12-01 les 4 runners tournent sur la VM Proxmox dédiée `ci-runner` (Debian 13, 6 vCPU, 12 Gio), avec le
+runner Android du Tier 4 (`infra/runner-android/`). **Jamais sur `alarme-claude`** (poste partagé). Pour (re)lancer :
+`~/runner/runner.sh up` sur la VM (dossier copié, `.env` + `.pem` compris).
+
+## Migration vers une autre VM
 
 Procédure identique :
 1. `git clone` du repo sur la VM.

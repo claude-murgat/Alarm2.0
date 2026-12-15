@@ -2,7 +2,7 @@
 # Bootstrap runner self-hosted Linux dedie emulateurs Android.
 #
 # A executer EN ROOT sur la VM Linux fraichement provisionnee
-# (Debian 12 bookworm sur VM Proxmox dans notre setup). Idempotent : re-executable.
+# (VM Proxmox Debian 13 trixie `ci-runner` dans notre setup ; Debian 12 OK). Idempotent : re-executable.
 #
 # Usage :
 #   sudo bash install-runner.sh --token <REGISTRATION_TOKEN>
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 # --- Config ---
-RUNNER_VERSION="2.333.1"
+RUNNER_VERSION="2.338.2"
 RUNNER_USER="ghrunner"
 RUNNER_HOME="/opt/actions-runner-android"
 REPO_URL="https://github.com/claude-murgat/Alarm2.0"
@@ -69,11 +69,12 @@ step "Install dependances APT..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q \
-    openjdk-17-jdk \
+    default-jdk-headless \
     unzip curl wget \
     socat libpulse0 \
     ca-certificates gnupg \
-    git python3 python3-pip
+    git python3 python3-pip \
+    libicu-dev   # runner .NET : libicu72 (Debian 12) / libicu76 (Debian 13)
 
 # --- 2. Docker CE (si absent) ---
 step "Install Docker CE (skip si present)..."
@@ -279,9 +280,13 @@ fi
 # --- 8. Install + start systemd service ---
 step "Install service systemd..."
 ./svc.sh install "$RUNNER_USER"
+SVC=$(systemctl list-unit-files | grep -E "actions.runner.*alarm-android" | head -1 | awk '{print $1}')
+# Relance auto : l unite de svc.sh n a aucun Restart (arret silencieux du 2026-11-05, code 0, jamais relance).
+mkdir -p "/etc/systemd/system/${SVC}.d"
+printf '[Service]\nRestart=always\nRestartSec=30\n' > "/etc/systemd/system/${SVC}.d/restart.conf"
+systemctl daemon-reload
 ./svc.sh start
 sleep 2
-SVC=$(systemctl list-unit-files | grep -E "actions.runner.*alarm-android" | head -1 | awk '{print $1}')
 if systemctl is-active --quiet "$SVC"; then
     echo "  OK service: $SVC [active]"
 else
