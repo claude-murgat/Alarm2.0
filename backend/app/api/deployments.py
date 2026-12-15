@@ -134,8 +134,8 @@ def insert_event(
 
     # Hook notification email (cf §6 doc).
     # Envoyes uniquement pour les events significatifs : rollback, abort,
-    # emergency_promote, et canary_promoted sur node6 (= deploiement complet
-    # termine, dernier noeud de l'ordre canary 3 -> 5 -> 4 -> 7 -> 6, INV-167).
+    # emergency_promote, et canary_promoted sur node5 (= deploiement complet
+    # termine, dernier noeud de l'ordre canary 3 -> 6 -> 4 -> 7 -> 5, INV-167).
     # Les pull/canary_start intermediaires sont silencieux pour eviter le bruit.
     _maybe_send_email(row, db)
 
@@ -159,8 +159,8 @@ def _maybe_send_email(event: DeploymentEvent, db: Session) -> None:
     le proprietaire doit avoir configure son email de contact).
     """
     should_send = event.kind in _EMAIL_TRIGGER_KINDS
-    # canary_promoted UNIQUEMENT pour node6 = fin de la sequence canary 3 -> 5 -> 4 -> 7 -> 6 (jour J ; node1 avant)
-    if event.kind == "canary_promoted" and event.node == "node6":
+    # canary_promoted UNIQUEMENT pour node5 = fin de la sequence canary 3 -> 6 -> 4 -> 7 -> 5 (jour J ; node1 avant)
+    if event.kind == "canary_promoted" and event.node == "node5":
         should_send = True
 
     if not should_send:

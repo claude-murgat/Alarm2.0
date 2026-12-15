@@ -1,10 +1,11 @@
 """Logique pure : panneau resilience (INV-175) — ce que le systeme fait encore quand des noeuds
 ou des passerelles tombent.
 
-Topologie de prod (jour du demenagement, INV-090) : node3 OVH, node4/node5 Beaufort, node6/node7
-Izeron ; voteurs etcd node3, node6, node7 ; node3 seul relais entre les sites et facade publique de
-l'app ; passerelles alarm-3 (node6) et alarm-4 (node7) a Izeron, alarm-1 (node4) a Beaufort. Tout vient
-de SystemConfig (sites.py), rien n'est fige ici.
+Topologie de prod (jour du demenagement, INV-090, disposition du 2026-12-15) : node3 OVH, node4/node6
+Beaufort, node5/node7 Izeron ; voteurs etcd node3, node5, node7 ; node3 seul relais entre les sites et
+facade publique de l'app ; une passerelle par machine sur site : alarm-1 (node4) et alarm-3 (node6) a
+Beaufort, alarm-2 (node5) et alarm-4 (node7) a Izeron. Tout vient de SystemConfig (sites.py), rien n'est
+fige ici.
 `alerted_by` (« Prevenu », 2026-11-10) : les emails que le code envoie aujourd'hui, qui les envoie et
 apres combien de temps. Sans leader, seul INV-170 part (de chaque noeud debout) ; le relais SMTP (Gmail,
 joint par l'acces Internet de chaque noeud) n'est coupe par aucun scenario.

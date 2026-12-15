@@ -11,11 +11,11 @@
              base-config autorise deja le clair partout : cette liste n'est qu'indicative. -->
         <!-- NODE3 cloud OVH (Internet), en direct après la façade HTTPS (INV-ANDROID-402). -->
         <domain includeSubdomains="true">51.210.105.102</domain>
-        <!-- alarm-3 / alarm-4 sur le LAN d'Izeron (192.168.1.0/24) depuis le jour du déménagement. -->
+        <!-- alarm-2 / alarm-4 sur le LAN d'Izeron (192.168.1.0/24) depuis le jour du déménagement. -->
         <domain includeSubdomains="true">192.168.1.120</domain>
         <domain includeSubdomains="true">192.168.1.121</domain>
-        <!-- alarm-1 / alarm-2 sur le LAN de Beaufort (172.16.0.0/16). -->
+        <!-- alarm-1 / alarm-3 sur le LAN de Beaufort (172.16.0.0/16). -->
         <domain includeSubdomains="true">172.16.1.118</domain>
-        <domain includeSubdomains="true">172.16.1.119</domain>
+        <domain includeSubdomains="true">172.16.1.120</domain>
     </domain-config>
 </network-security-config>

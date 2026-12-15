@@ -1,5 +1,5 @@
 #!/bin/bash
-# alarm-cd-orchestrate.sh — chaine canary 3 -> 5 -> 4 -> 7 -> 6 automatique (V1.5).
+# alarm-cd-orchestrate.sh — chaine canary 3 -> 6 -> 4 -> 7 -> 5 automatique (V1.5).
 #
 # Cf docs/CD_DESIGN.md §4 (ordre canary) et §8 (plan PR 9 — "promotion canary
 # auto apres soak vert"). Wraps alarm-cd-canary.sh pour les 5 noeuds en sequence,
@@ -19,7 +19,7 @@
 #   - Les 5 noeuds au digest courant -> no-op silencieux (95 % des ticks) : ni verrou,
 #     ni SSH, ni sonde /health, aucun log (tick 2 min depuis le 2026-11-09).
 #   - Noeud injoignable (SSH) -> WARN, reporte au prochain passage, la chaine
-#     CONTINUE avec les suivants. Un votant etcd (VOTERS = 3 6 7) n'est redemarre que
+#     CONTINUE avec les suivants. Un votant etcd (VOTERS = 3 5 7) n'est redemarre que
 #     si TOUS les votants repondent (quorum) ; sinon seuls les non votants sont deployes.
 #   - Canary exit 3 (prerequis KO : SSH, registre/DNS injoignable depuis la cible,
 #     rien n'est touche ; ou cible leader Patroni sans bascule terminee, INV-187)
@@ -72,18 +72,18 @@ MAX_PASSES=3
 # ~10 min de deploiement au lieu de ~35) ; toujours un noeud a la fois, rollback auto conserve.
 SOAK="${SOAK:-120}"
 # Ordre canary fige (INV-167, jour du demenagement), du moins critique au plus critique :
-# NODE3 (cloud) -> les non votants node5 alarm-2, node4 alarm-1 (passerelle Beaufort ; un echec
-# n'entame pas le quorum) -> les voteurs d'Izeron node7 alarm-4, node6 alarm-3 (passerelle
-# d'Izeron). node6 est le dernier : son canary_promoted = fin de chaine (backend/app/api/deployments.py).
+# NODE3 (cloud) -> les non votants de Beaufort node6 alarm-3, node4 alarm-1 (un echec n'entame pas
+# le quorum) -> les voteurs d'Izeron node7 alarm-4, node5 alarm-2 (disposition du 2026-12-15).
+# node5 est le dernier : son canary_promoted = fin de chaine (backend/app/api/deployments.py).
 # onsite-1/onsite-2 (1 et 2) : retires le jour du demenagement (INV-090), plus deployes.
 # Cf §4 doc — justification de l'ordre. Le leader Patroni passe avant-dernier (INV-197, plus bas).
-NODES_ORDER=(3 5 4 7 6)
-# Votants etcd (INV-090) : node3, node6, node7 ; non votants : 4 et 5.
-VOTERS=(3 6 7)
+NODES_ORDER=(3 6 4 7 5)
+# Votants etcd (INV-090) : node3, node5, node7 ; non votants : 4 et 6.
+VOTERS=(3 5 7)
 is_voter() { [[ " ${VOTERS[*]} " == *" $1 "* ]]; }
 # IP WG (cf alarm-cd-canary.sh) et site (logs seulement, INV-161).
 NODE_IP=([3]=10.99.0.1 [4]=10.99.0.4 [5]=10.99.0.5 [6]=10.99.0.6 [7]=10.99.0.7)
-NODE_SITE=([3]=OVH [4]=Beaufort [5]=Beaufort [6]=Izeron [7]=Izeron)
+NODE_SITE=([3]=OVH [4]=Beaufort [5]=Izeron [6]=Beaufort [7]=Izeron)
 
 log() {
   # stderr seul -> systemd capture via StandardError=journal (cf unit file).
@@ -196,7 +196,7 @@ if [[ -z "$API_BASE" ]]; then
 fi
 
 # Leader Patroni deploye en avant-dernier (INV-197) : a son tour, les autres noeuds tournent deja la nouvelle
-# image et sa bascule (INV-187) va vers l'un d'eux. Le dernier (node6) reste la fin de chaine (canary_promoted
+# image et sa bascule (INV-187) va vers l'un d'eux. Le dernier (node5) reste la fin de chaine (canary_promoted
 # = deploiement complet). 2026-11-13 : node3 leader, premier, avait bascule vers node1 encore sur l'ancienne image.
 for i in "${!TODO[@]}"; do
   if [[ "${NODE_IP[${TODO[i]}]}" == "$LEADER_IP" ]] && (( i < ${#TODO[@]} - 2 )); then

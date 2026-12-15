@@ -20,11 +20,11 @@
 # Designe pour tourner sur NODE3 cloud OVH (le seul qui voit les 5 noeuds via WG).
 # L'humain enchaine les 5 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh) :
 #   ./scripts/alarm-cd-canary.sh --node 3   # NODE3 d'abord
-#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-2 (non votant)
-#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-1 (non votant)
+#   ./scripts/alarm-cd-canary.sh --node 6   # alarm-3 (non votant, Beaufort)
+#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-1 (non votant, Beaufort)
 #   ./scripts/alarm-cd-canary.sh --node 7   # alarm-4 (voteur, Izeron)
-#   ./scripts/alarm-cd-canary.sh --node 6   # alarm-3 (voteur, Izeron) en dernier
-# Noeuds 4 et 5 : start-prod-node.sh ne relance que Patroni + backend (pas d'etcd local).
+#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-2 (voteur, Izeron) en dernier
+# Noeuds 4 et 6 : start-prod-node.sh ne relance que Patroni + backend (pas d'etcd local).
 # onsite-1/onsite-2 (1 et 2) : retires le jour du demenagement (INV-090), refuses.
 #
 # V1.5 (cf doc) : promotion auto entre etapes apres 5 deploiements clean.
@@ -50,7 +50,7 @@ REMOTE_REPO="${REMOTE_REPO:-/opt/alarm}"
 DRY_RUN=0
 GATEWAY_KEY="${GATEWAY_KEY:-}"
 PENDING=""                 # noeuds encore a redemarrer dans ce passage (orchestrateur)
-VOTERS="3 6 7"             # votants etcd (INV-090, jour du demenagement), passes par l'orchestrateur
+VOTERS="3 5 7"             # votants etcd (INV-090, jour du demenagement), passes par l'orchestrateur
 SWITCHOVER_TIMEOUT="${SWITCHOVER_TIMEOUT:-60}"  # bascule Patroni (INV-187), env pour les tests
 # Backend primary apres une bascule ou un redemarrage (INV-197) : ~7 s attendus (boucle de 5 s du backend).
 PRIMARY_TIMEOUT="${PRIMARY_TIMEOUT:-60}"
@@ -78,7 +78,7 @@ Options :
   --gateway-key <k>  X-Gateway-Key pour POST events (sinon lit env GATEWAY_KEY).
   --pending "<N..>"  Noeuds encore a redemarrer dans ce passage : evites comme nouveau
                      leader si la cible est le leader Patroni (default: aucun).
-  --voters "<N..>"   Votants etcd, preferes comme nouveau leader (default: "3 6 7").
+  --voters "<N..>"   Votants etcd, preferes comme nouveau leader (default: "3 5 7").
   --dry-run          Affiche les actions sans les executer.
 HELP
       exit 0
@@ -100,8 +100,8 @@ fi
 # Mapping node -> IP WG. Cohérent avec .env.prod.node{3..7} :
 #   node3 -> NODE3 cloud -> 10.99.0.1
 #   node4 -> alarm-1 -> 10.99.0.4 (non votant)
-#   node5 -> alarm-2 -> 10.99.0.5 (non votant)
-#   node6 -> alarm-3 -> 10.99.0.6 (voteur, Izeron)
+#   node5 -> alarm-2 -> 10.99.0.5 (voteur, Izeron)
+#   node6 -> alarm-3 -> 10.99.0.6 (non votant, Beaufort)
 #   node7 -> alarm-4 -> 10.99.0.7 (voteur, Izeron)
 # onsite-1/onsite-2 (node1/node2) : retires le jour du demenagement (INV-090), plus membres Patroni.
 node_ip() {

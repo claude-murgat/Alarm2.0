@@ -97,14 +97,15 @@ android {
             // LAN. Puis NODE3 en direct (secours si le VPS facade tombe), puis les LAN (Internet
             // coupe sur un site). Compromis : en 4G, facade et NODE3 en panne, l'app parcourt
             // les 4 URL LAN mortes avant de reessayer la facade.
-            // 2026-11-30 (decision proprietaire, jour du demenagement) : alarm-3/-4 a Izeron en
-            // 192.168.1.120/.121 (Izeron d'abord : 2 des 3 voteurs etcd) ; onsite-1/-2
-            // (192.168.1.50/.51) retires, alarm-3/-4 quittent 172.16.1.120/.121 de Beaufort.
+            // 2026-11-30 / 2026-12-15 (decisions proprietaire, jour du demenagement) : alarm-2/-4 a
+            // Izeron en 192.168.1.120/.121 (Izeron d'abord : 2 des 3 voteurs etcd), alarm-1/-3 restent
+            // a Beaufort en 172.16.1.118/.120 ; onsite-1/-2 (192.168.1.50/.51) retires, alarm-2/-4
+            // quittent 172.16.1.119/.121 de Beaufort.
             buildConfigField("String", "BACKEND_URLS", "\"" + listOf(
                 "https://alarme.charlesmurgat.com/",                        // facade (tout noeud sain)
                 "http://51.210.105.102:8000/",                              // NODE3 cloud OVH, en direct
-                "http://192.168.1.120:8000/", "http://192.168.1.121:8000/", // alarm-3/-4 Izeron (node6/node7)
-                "http://172.16.1.118:8000/", "http://172.16.1.119:8000/"    // alarm-1/-2 Beaufort (node4/node5)
+                "http://192.168.1.120:8000/", "http://192.168.1.121:8000/", // alarm-2/-4 Izeron (node5/node7)
+                "http://172.16.1.118:8000/", "http://172.16.1.120:8000/"    // alarm-1/-3 Beaufort (node4/node6)
             ).joinToString(",") + "\"")
         }
     }
