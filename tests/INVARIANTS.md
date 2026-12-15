@@ -667,6 +667,13 @@ Au chargement, le web lit `/health` du nœud qui sert la page. Les écritures (`
 - **Limite** : un cluster de dev ouvert depuis une autre machine (par son IP) ne sonde pas les ports ; ses écritures `/api/test/*` sur un replica échouent. L'ouvrir sur `localhost`, ou sur le primary.
 - **Couverture** : Playwright `test_frontend.py::TestPrimaryDetection` (joué en local, hors CI ; l'hôte est simulé dans le navigateur, le vrai backend derrière, rien ne sort) : façade, nœud de prod en direct sur `:8000` et uvicorn local sur `127.0.0.1:8765`, `/health` à `secondary`, les autres ports ne répondent jamais → aucune requête vers un autre port, détection en moins de 1 s, écritures sur la même origine ; cluster de dev (page sur `localhost:8001` replica, primary sur 8002) → écritures vers `http://localhost:8002`.
 
+### INV-203 [L] ✅ Web : l'onglet du navigateur porte l'icône de l'APK (2026-12-15)
+Demande du propriétaire du 2026-12-15 : « met l'icon de l'apk sur l'onglet du navigateur (favicon) ».
+- La page web (`GET /`) déclare dans son `<head>` un `<link rel="icon" type="image/svg+xml">` dont l'adresse est un SVG **en ligne** (`data:image/svg+xml;base64,…`) : pas de fichier ni de route en plus, la page reste un seul fichier et chaque nœud (façade, INV-199) sert la même icône.
+- Ce SVG **est l'icône de lancement de l'APK** (`android/app/src/main/res/drawable/ic_launcher_foreground.xml` sur le fond `ic_launcher_background` `#0B2D4F`) : **les mêmes tracés** (chaque `pathData` du vecteur Android, découpe de la cloche comprise) et **les mêmes couleurs**, cadrés sur la zone visible d'une icône adaptative (72 sur 108, `viewBox="18 18 72 72"`) avec le fond en carré arrondi.
+- **Changement d'icône** : on modifie le vecteur Android **et** le SVG du web dans la même PR ; le test ci-dessous échoue tant que les deux diffèrent.
+- **Couverture** : Integration `tests/integration/test_web_favicon_inv203.py` (vrai `GET /`) : un seul `<link rel="icon">` SVG en base64 ; chaque `pathData` et chaque couleur du vecteur Android, et le fond `#0B2D4F`, se retrouvent dans le SVG décodé ; `viewBox` 18 18 72 72.
+
 ### INV-124 [H] ✅ Corps du SMS d'alarme : instruction d'acquittement + lien supervision
 Le corps du SMS d'alarme métier (escalade, `_enqueue_sms_for_user`) doit (a) instruire
 l'opérateur d'acquitter en **répondant `1`** au SMS, et (b) contenir le **lien de supervision
