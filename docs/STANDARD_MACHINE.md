@@ -121,13 +121,13 @@ NetworkManager) ; noyau 6.12. Pas de LVM : décision du standard, le §10 de `PR
 
 ## 5. Réseau, noms et adresses
 
-### 5.1. Plan (après le jour du déménagement, INV-090)
+### 5.1. Plan (après le jour du déménagement, INV-090 ; disposition décidée le 2026-12-15)
 
 | Machine | Nœud | IP LAN | Passerelle | IP WireGuard | `GATEWAY_SITE` (site affiché) | Lieu physique | Rôle etcd |
 |---|---|---|---|---|---|---|---|
 | alarm-1 | node4 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.4 | `beaufort` | Beaufort | non votant |
-| alarm-2 | node5 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.5 | `beaufort` | Beaufort | non votant |
-| alarm-3 | node6 | 192.168.1.120/24 (172.16.1.120/16 à Beaufort avant) | 192.168.1.1 | 10.99.0.6 | `izeron` | Izeron | voteur |
+| alarm-2 | node5 | 192.168.1.120/24 (172.16.1.119/16 à Beaufort avant) | 192.168.1.1 | 10.99.0.5 | `izeron` (`beaufort` avant) | Izeron | voteur |
+| alarm-3 | node6 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.6 | `beaufort` | Beaufort (définitif, 2026-12-15) | non votant |
 | alarm-4 | node7 | 192.168.1.121/24 (172.16.1.121/16 avant) | 192.168.1.1 | 10.99.0.7 | `izeron` | Izeron | voteur |
 
 Hors standard, pour mémoire : NODE3 (node3, 51.210.105.102, 10.99.0.1), voteur et relais WireGuard ;
@@ -145,12 +145,16 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 - **WireGuard** `wg0` : `10.99.0.N/24`, port 51820, MTU 1280, clé privée
   `/etc/wireguard/prod-privatekey`, **NODE3 seul pair** (`51.210.105.102:51820`,
   `AllowedIPs = 10.99.0.0/24`, `PersistentKeepalive = 25`) : tout passe par le relais NODE3, rien à
-  retoucher quand la machine change de LAN ou de site. Écarts tolérés : alarm-1 et alarm-2 ont en
-  plus un pair LAN direct l'un vers l'autre (historique) ; **alarm-3 et alarm-4 aussi (décision du
-  propriétaire du 2026-11-23)** : ce sont 2 des 3 voteurs etcd, et sans lien direct ils ne se joignent
-  que par NODE3 : OVH en panne = plus de quorum (INV-090). Pair LAN = `AllowedIPs` l'IP WG de l'autre
-  en `/32` (prioritaire sur le `/24` du relais), `Endpoint` son IP LAN ; à repointer à chaque
-  changement d'IP LAN (piège §9.3) ; `20-wireguard-node.sh --force` le supprimerait. Clés publiques :
+  retoucher quand la machine change de LAN ou de site. Écarts tolérés : un **pair LAN direct** entre
+  les deux machines d'un même site. **Après le jour du déménagement** : à Izeron alarm-2 ↔ alarm-4
+  (`192.168.1.120` ↔ `.121`, décision du propriétaire du 2026-11-23, paire du 2026-12-15) : ce sont
+  2 des 3 voteurs etcd, et sans lien direct ils ne se joignent que par NODE3 : OVH en panne = plus de
+  quorum (INV-090) ; à Beaufort alarm-1 ↔ alarm-3 (`172.16.1.118` ↔ `.120`, non votants : trafic local
+  seulement). Avant (tous à Beaufort) : alarm-1 ↔ alarm-2 (historique) et alarm-3 ↔ alarm-4, retirés le
+  jour J ([`docs/REPLACE_ONSITE_NODE.md`](REPLACE_ONSITE_NODE.md), étape 1). Pair LAN = `AllowedIPs`
+  l'IP WG de l'autre en `/32` (prioritaire sur le `/24` du relais), `Endpoint` son IP LAN ; à repointer
+  ou retirer à chaque changement d'IP LAN (piège §9.3) ; `20-wireguard-node.sh --force` le supprimerait.
+  Clés publiques : `sudo wg show wg0 public-key` sur la machine,
   [`infra/onsite/peers.md`](../infra/onsite/peers.md).
 - **ufw** actif, entrée refusée par défaut ; ouverts : SSH (22) et backend (8000) depuis le LAN du
   site, SSH depuis `10.99.0.0/24` (orchestrateur CD), WireGuard 51820/udp, tout sur `wg0`.
@@ -257,9 +261,11 @@ en NVRAM. `90-uefi-repair.sh` retire chaque entrée « Windows Boot Manager » d
 `dpkg_audit`).
 
 ### 9.3. Échange d'IP ou de câbles : endpoints WireGuard LAN périmés
-alarm-1 et alarm-2 ont un pair WireGuard LAN direct l'un vers l'autre (`Endpoint = 172.16.1.x:51820`),
-alarm-3 et alarm-4 aussi (§5.2). Un pair `/32` périmé ne retombe **pas** sur le relais : le trafic
-entre ces deux IP WG est perdu tant que l'`Endpoint` n'est pas repointé.
+Les deux machines d'un même site ont un pair WireGuard LAN direct l'une vers l'autre (§5.2 : avant le
+jour du déménagement alarm-1 ↔ alarm-2 et alarm-3 ↔ alarm-4, `Endpoint = 172.16.1.x:51820` ; après,
+alarm-1 ↔ alarm-3 à Beaufort et alarm-2 ↔ alarm-4 à Izeron). Un pair `/32` périmé ne retombe **pas**
+sur le relais : le trafic entre ces deux IP WG est perdu tant que l'`Endpoint` n'est pas repointé, ou
+le pair retiré (machine partie sur un autre site).
 Après un changement d'adresse (alarm-1 passée de .120 à .118 le 2026-11-04, puis un échange de câbles
 alarm-2 ↔ alarm-3), ce pair visait toujours l'ancienne adresse, désormais celle d'**une autre
 machine** : le lien direct n'est plus fiable (le relais NODE3, lui, suit tout seul par le roaming

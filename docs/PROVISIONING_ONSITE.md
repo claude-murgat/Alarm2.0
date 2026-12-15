@@ -657,7 +657,7 @@ manquent), dans `/etc/alarm-gateway.env`, puis `sudo systemctl restart alarm-sms
 | Variable | Valeur |
 |---|---|
 | `GATEWAY_KEY` | secret, identique à celui du backend (Bitwarden) — jamais écrit par `install.sh` |
-| `GATEWAY_SITE` | site de **cette machine** : `beaufort` (alarm-1, alarm-2, alarm-3) ou `izeron` (alarm-4, onsite-1, onsite-2) |
+| `GATEWAY_SITE` | site de **cette machine** (`STD_PLAN` de `infra/onsite/standard.env`) : `beaufort` (alarm-1, alarm-3) ou `izeron` (alarm-2, alarm-4) depuis le jour du déménagement ; avant : `beaufort` pour alarm-2, `izeron` pour onsite-1, onsite-2 |
 
 Le modem et l'Arduino prennent le site de la machine où ils sont branchés (pas de lien matériel →
 site). Pour les emails du watchdog : `SMTP_*` dans `/opt/alarm/.env.prod.{node<N>,secrets}`.
