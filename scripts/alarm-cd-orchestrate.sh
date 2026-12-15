@@ -82,10 +82,10 @@ NODES_ORDER=(3 7 6 5 4 2 1)
 # seules NODES_ORDER et VOTERS changent ici (docs/REPLACE_ONSITE_NODE.md).
 VOTERS=(1 2 3)
 is_voter() { [[ " ${VOTERS[*]} " == *" $1 "* ]]; }
-# IP WG (cf alarm-cd-canary.sh) et site (logs seulement, node6/7 = futurs noeuds
-# d'Izeron, INV-161).
+# IP WG (cf alarm-cd-canary.sh) et site (logs seulement, INV-161 : node6 = alarm-3 a Beaufort,
+# node7 = futur noeud d'Izeron).
 NODE_IP=([1]=10.99.0.2 [2]=10.99.0.3 [3]=10.99.0.1 [4]=10.99.0.4 [5]=10.99.0.5 [6]=10.99.0.6 [7]=10.99.0.7)
-NODE_SITE=([1]=Izeron [2]=Izeron [3]=OVH [4]=Beaufort [5]=Beaufort [6]=Izeron [7]=Izeron)
+NODE_SITE=([1]=Izeron [2]=Izeron [3]=OVH [4]=Beaufort [5]=Beaufort [6]=Beaufort [7]=Izeron)
 
 log() {
   # stderr seul -> systemd capture via StandardError=journal (cf unit file).

@@ -249,8 +249,8 @@ def test_outcome_is_plain_data():
     assert d["writable_from"]["beaufort"] is False and d["alerted_by"][0] == inv170("node4 + node5")
 
 
-# Aujourd'hui : node6/node7 (alarm-3/4) etiquetes Izeron, non votants ; onsite-1/2 « Legacy ».
-TODAY = dataclasses.replace(PROD, nodes=NODES + (Node("node6", "izeron"), Node("node7", "izeron")),
+# Aujourd'hui : node6/node7 (alarm-3/4) non votants, node6 Beaufort (2026-12-15), node7 Izeron ; onsite-1/2 « Legacy ».
+TODAY = dataclasses.replace(PROD, nodes=NODES + (Node("node6", "beaufort"), Node("node7", "izeron")),
                             retiring=frozenset({"node2", "node1"}))
 LEGACY = "Legacy débranché (node1 + node2) : ce que corrige le jour du déménagement"
 
@@ -291,10 +291,10 @@ def test_group_of(site, retiring, group):
 PREVENU_TODAY = {
     "izeron_one_node": (inv189("node1"),),
     "beaufort_one_node": (inv189("node5"),),
-    "izeron_both": (inv170("node3 + node4 + node5"),),
-    "ovh_down": (inv170("node4 + node5"), inv172("alarm-1"), inv185("Beaufort"),
-                 inv189("node3 + node4 + node5"), INV144),
-    "beaufort_both": (inv172("alarm-1"), inv185("Beaufort"), inv189("node4 + node5"), INV144),
+    "izeron_both": (inv170("node3 + node4 + node5 + node6"),),
+    "ovh_down": (inv170("node4 + node5 + node6"), inv172("alarm-1"), inv185("Beaufort"),
+                 inv189("node3 + node4 + node5 + node6"), INV144),
+    "beaufort_both": (inv172("alarm-1"), inv185("Beaufort"), inv189("node4 + node5 + node6"), INV144),
     "legacy_unplugged": (inv170("node3 + node4 + node5 + node6 + node7"),),
     "gateway_izeron": (inv172("onsite-2"), inv185("Izeron"), INV144),
     "gateway_beaufort": (inv172("alarm-1"), inv185("Beaufort"), INV144),

@@ -7,7 +7,7 @@
 #   sur NODE3 cloud (10.99.0.1) : ./scripts/start-prod-node.sh 3
 #   sur alarm-1 (10.99.0.4)     : ./scripts/start-prod-node.sh 4   (non votant)
 #   sur alarm-2 (10.99.0.5)     : ./scripts/start-prod-node.sh 5   (non votant)
-#   sur alarm-3 (10.99.0.6)     : ./scripts/start-prod-node.sh 6   (non votant, futur Izeron)
+#   sur alarm-3 (10.99.0.6)     : ./scripts/start-prod-node.sh 6   (non votant, Beaufort)
 #   sur alarm-4 (10.99.0.7)     : ./scripts/start-prod-node.sh 7   (non votant, futur Izeron)
 #
 # Nœuds 4 a 7 NON VOTANTS etcd : Patroni + backend seulement, AUCUN conteneur etcd

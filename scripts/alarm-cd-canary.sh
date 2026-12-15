@@ -21,7 +21,7 @@
 # L'humain enchaine les 7 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh) :
 #   ./scripts/alarm-cd-canary.sh --node 3   # NODE3 d'abord
 #   ./scripts/alarm-cd-canary.sh --node 7   # alarm-4 (non votant, futur Izeron)
-#   ./scripts/alarm-cd-canary.sh --node 6   # alarm-3 (non votant, futur Izeron)
+#   ./scripts/alarm-cd-canary.sh --node 6   # alarm-3 (non votant, Beaufort)
 #   ./scripts/alarm-cd-canary.sh --node 5   # alarm-2 (non votant)
 #   ./scripts/alarm-cd-canary.sh --node 4   # alarm-1 (non votant)
 #   ./scripts/alarm-cd-canary.sh --node 2   # onsite-2 ensuite
@@ -104,7 +104,7 @@ fi
 #   node3 -> NODE3 cloud -> 10.99.0.1
 #   node4 -> alarm-1 -> 10.99.0.4 (non votant)
 #   node5 -> alarm-2 -> 10.99.0.5 (non votant)
-#   node6 -> alarm-3 -> 10.99.0.6 (non votant, futur Izeron)
+#   node6 -> alarm-3 -> 10.99.0.6 (non votant, Beaufort)
 #   node7 -> alarm-4 -> 10.99.0.7 (non votant, futur Izeron)
 node_ip() {
   case "$1" in node1) echo 10.99.0.2 ;; node2) echo 10.99.0.3 ;; node3) echo 10.99.0.1 ;; *) echo "10.99.0.${1#node}" ;; esac
