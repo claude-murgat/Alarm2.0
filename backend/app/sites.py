@@ -34,8 +34,9 @@ def requested_sites(db: Session, site: str | None) -> list[str]:
 
 
 # INV-161 : lieu, machine et noeuds « bientot obsoletes » du cluster (onglet Cluster). nom:valeur separes
-# par des virgules. node6/node7 (alarm-3/4) : futurs noeuds d'Izeron, physiquement a Beaufort jusqu'au demenagement.
-DEFAULT_NODE_LOCATIONS = "node1:izeron,node2:izeron,node3:ovh,node4:beaufort,node5:beaufort,node6:izeron,node7:izeron"
+# par des virgules. node6 (alarm-3) : a Beaufort, place definitive (2026-12-15) ; node7 (alarm-4) : futur noeud
+# d'Izeron, physiquement a Beaufort jusqu'au demenagement.
+DEFAULT_NODE_LOCATIONS = "node1:izeron,node2:izeron,node3:ovh,node4:beaufort,node5:beaufort,node6:beaufort,node7:izeron"
 DEFAULT_NODE_MACHINES = "node1:onsite-1,node2:onsite-2,node3:OVH,node4:alarm-1,node5:alarm-2,node6:alarm-3,node7:alarm-4"
 DEFAULT_RETIRING_NODES = "node1,node2"
 

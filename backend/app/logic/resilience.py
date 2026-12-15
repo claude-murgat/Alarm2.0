@@ -1,8 +1,8 @@
 """Logique pure : panneau resilience (INV-175) — ce que le systeme fait encore quand des noeuds
 ou des passerelles tombent.
 
-Topologie de prod : node1/node2 Izeron (« Legacy », bientot retires), node3 OVH, node4/node5
-Beaufort, node6/node7 Izeron ; voteurs etcd node1-3 (node3, node6, node7 apres le demenagement) ;
+Topologie de prod : node1/node2 Izeron (« Legacy », bientot retires), node3 OVH, node4/node5/node6
+Beaufort, node7 Izeron ; voteurs etcd node1-3 (node3, node6, node7 apres le demenagement) ;
 node3 seul relais entre les sites et facade publique de l'app ; passerelles onsite-2 (sur node2) et
 alarm-1 (sur node4). Tout vient de SystemConfig (sites.py), rien n'est fige ici.
 `alerted_by` (« Prevenu », 2026-11-10) : les emails que le code envoie aujourd'hui, qui les envoie et
