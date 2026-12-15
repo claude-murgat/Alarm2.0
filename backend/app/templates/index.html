@@ -347,6 +347,14 @@
                         </div>
                     </div>
                     <div class="form-group">
+                        <label for="dryContactPoll">Lecture du contact sec (s)</label>
+                        <div class="inline-save">
+                            <input id="dryContactPoll" type="number" min="1" max="5" step="1" value="5" style="width:80px">
+                            <button class="btn-primary" onclick="saveDryContactPoll()">Sauvegarder</button>
+                        </div>
+                        <small style="color:#94a3b8">1 s = alarme plus rapide, 5 s = défaut</small>
+                    </div>
+                    <div class="form-group">
                         <label>Email d'alerte (direction technique)</label>
                         <div class="inline-save">
                             <input id="alertEmail" type="email" placeholder="email@exemple.com" style="width:280px;max-width:100%">
@@ -1231,6 +1239,16 @@
                 const config = await api('/api/config/system');
                 const email = config.alert_email || '';
                 setIfNotEditing(document.getElementById('alertEmail'), email);
+                setIfNotEditing(document.getElementById('dryContactPoll'), config.dry_contact_poll_seconds || '5');  // INV-202
+            } catch(e) {}
+        }
+
+        async function saveDryContactPoll() {  // INV-202 : le serveur refuse hors de 1 a 5 s (message en snackbar)
+            const el = document.getElementById('dryContactPoll');
+            try {
+                await api('/api/config/system', { method: 'POST', body: JSON.stringify({ key: 'dry_contact_poll_seconds', value: el.value.trim() }) });
+                el.defaultValue = el.value;  // enregistre : l'autorefresh peut reprendre
+                loadAll();
             } catch(e) {}
         }
 

@@ -1784,7 +1784,7 @@ l'autre gateway soit considérée temporairement silencieuse et fasse reset
 spurieux du `sensor_dissensus_since`. En prod, chaque gateway poll toutes
 les 5s donc les 2 sont en permanence "alive" sur la fenêtre 15s par défaut.
 
-### INV-202 [H] ❌ Lecture du contact sec réglable depuis le web, de 1 à 5 s (2026-12-15)
+### INV-202 [H] ✅ Lecture du contact sec réglable depuis le web, de 1 à 5 s (2026-12-15)
 Demande du propriétaire du 2026-12-15 : « fais en sorte que la tempo de la lecture du contact sec (1 et 5 sec) soit configurable depuis l'app web ». Jusqu'ici, chaque passerelle lisait son contact sec et envoyait `report-state` (INV-120) toutes les `DRY_CONTACT_POLL_SECONDS` secondes, variable d'environnement de la machine (5 s par défaut) ; alarm-1 et alarm-3 avaient été passées à 1 s à la main.
 - **Réglage** : clé `SystemConfig` `dry_contact_poll_seconds`, un nombre de secondes, **de 1 à 5 inclus** (décimales acceptées). Clé absente → **5 s**.
 - **Écriture** : `POST /api/config/system` `{"key": "dry_contact_poll_seconds", "value": "<nombre>"}`, admins seulement (INV-077 : un non-admin → `403`, rien d'enregistré). Une valeur hors de [1, 5] ou qui n'est pas un nombre (`0`, `0.5`, `6`, `abc`, vide) → `422` avec un message, **rien d'enregistré** (la valeur d'avant reste). Audit `config_changed` comme pour les autres clés. Les autres clés ne changent pas.

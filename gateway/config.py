@@ -95,12 +95,12 @@ DRY_CONTACT_GPIO_PIN = int(os.getenv("DRY_CONTACT_GPIO_PIN", "43"))
 # NORMAL_VALUE=1 par défaut. Tout sample != NORMAL_VALUE est mappé en "open".
 DRY_CONTACT_NORMAL_VALUE = int(os.getenv("DRY_CONTACT_NORMAL_VALUE", "1"))
 
-# Période de polling en secondes. Défaut 5 s (cf design level-based issue #112).
-# Le backend marque une gateway comme silencieuse au-delà de
-# GATEWAY_LIVENESS_WINDOW_SECONDS (défaut 15 s côté backend, soit 3 polls
-# manqués). Baisser ce poll = plus de bande passante mais détection plus
-# rapide ; remonter = inverse. Pour un contact sec physique, 5 s est largement
-# suffisant.
+# Période de polling en secondes : REPLI seulement (INV-202). La cadence se règle
+# depuis le web (1 à 5 s, onglet Escalade) et arrive dans la réponse de chaque
+# report-state ; cette valeur ne sert que si le backend est injoignable, pas à
+# jour ou renvoie une valeur invalide. Défaut 5 s (cf design level-based issue
+# #112). Le backend marque une gateway comme silencieuse au-delà de
+# GATEWAY_LIVENESS_WINDOW_SECONDS (défaut 15 s, soit 3 polls à 5 s manqués).
 DRY_CONTACT_POLL_SECONDS = float(os.getenv("DRY_CONTACT_POLL_SECONDS", "5"))
 
 # Source du contact sec : "modem" (GPIO SIM7600 via AT, historique) ou "host"

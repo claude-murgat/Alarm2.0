@@ -9,6 +9,7 @@ from ..schemas import EscalationConfigCreate, EscalationConfigResponse, SystemCo
 from ..auth import get_current_user, get_current_admin
 from ..events import log_event
 from ..fcm_service import send_fcm_to_user, PUSH_THREAD_NAME
+from .alarms_internal import dry_contact_poll_seconds
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -199,6 +200,8 @@ def set_system_config(
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
+    if config.key == "dry_contact_poll_seconds" and dry_contact_poll_seconds(config.value) is None:  # INV-202
+        raise HTTPException(status_code=422, detail="La lecture du contact sec doit etre entre 1 et 5 secondes")
     existing = db.query(SystemConfig).filter(SystemConfig.key == config.key).first()
     if existing:
         existing.value = config.value

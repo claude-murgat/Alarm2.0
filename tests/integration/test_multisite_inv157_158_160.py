@@ -107,7 +107,7 @@ def test_beaufort_open_izeron_closed_is_not_a_dissensus(setup):
     client, admin_h, _, _ = setup
     _report(client, "alarm-3", "open", site="beaufort")
     r = _report(client, "alarm-1", "closed", site="izeron")
-    assert r == {"alarm_active": False, "dissensus": False}, (
+    assert r == {"alarm_active": False, "dissensus": False, "dry_contact_poll_seconds": 5}, (
         "Izeron ferme ne doit voir ni l'alarme ni le contact de Beaufort : " + str(r))
     active = _active_by_site(client, admin_h)
     assert list(active) == ["beaufort"], f"aucune alarme Izeron ne doit naitre : {list(active)}"
@@ -115,7 +115,7 @@ def test_beaufort_open_izeron_closed_is_not_a_dissensus(setup):
 
     # Desaccord entre les passerelles d'un meme site : toujours detecte
     r = _report(client, "alarm-4", "closed", site="beaufort")
-    assert r == {"alarm_active": True, "dissensus": True}, r
+    assert r == {"alarm_active": True, "dissensus": True, "dry_contact_poll_seconds": 5}, r
     assert _dissensus_since(active["beaufort"]["id"]) is not None
 
 

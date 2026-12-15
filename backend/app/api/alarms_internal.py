@@ -5,7 +5,8 @@ Source : tests/INVARIANTS.md section 13 (INV-120 V2 + INV-122 + INV-123)
 + issue GitHub #112.
 
 Architecture : level-based reconciliation. Chaque gateway poll son contact
-sec NC à intervalle régulier (5 s par défaut côté gateway) et POST son état
+sec NC à intervalle régulier (1 à 5 s, réglé depuis le web et renvoyé dans
+la réponse, INV-202) et POST son état
 courant ("open" | "closed", ou "no_sensor" sans Arduino lisible :
 vivante, hors agregation, INV-194). Le backend :
   1. UPSERT dans gateway_states (état courant par gateway).
@@ -68,6 +69,21 @@ DEFAULT_MESSAGE = (
 
 # INV-123 : seuil dissensus prolongé avant envoi email sysadmin.
 DISSENSUS_EMAIL_THRESHOLD = timedelta(minutes=5)
+
+
+def dry_contact_poll_seconds(value) -> float | None:
+    """INV-202 : cadence de lecture du contact sec, de 1 a 5 s (5 = 15 s de vivacite / 3) ; None si invalide."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if 1 <= v <= 5 else None
+
+
+def _dry_contact_poll_in_force(db: Session) -> float:
+    """INV-202 : valeur reglee depuis le web, 5 s sinon (cle absente ou illisible : report-state ne casse jamais)."""
+    row = db.query(SystemConfig).filter(SystemConfig.key == "dry_contact_poll_seconds").first()
+    return (dry_contact_poll_seconds(row.value) if row else None) or 5.0
 
 
 class ReportStateRequest(BaseModel):
@@ -350,7 +366,8 @@ def report_state(
         from ..fcm_service import push_alarm_resolved
         push_alarm_resolved(db, resolved_alarm)  # INV-147
 
-    return {"alarm_active": should_be_active, "dissensus": divergent}
+    return {"alarm_active": should_be_active, "dissensus": divergent,
+            "dry_contact_poll_seconds": _dry_contact_poll_in_force(db)}  # INV-202 : cadence du prochain poll
 
 
 class ModemStatusRequest(BaseModel):
