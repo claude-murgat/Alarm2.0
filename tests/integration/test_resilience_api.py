@@ -89,7 +89,7 @@ def test_live_nodes_and_gateways(client, admin_headers, fake_cluster, stale_gate
                               "machine": "alarm-1", "retiring": False, "group": "Beaufort"}
     assert nodes["node6"] == {"name": "node6", "site": "izeron", "voter": True, "reachable": True,
                               "role": "replica", "state": "streaming", "version": "v-6",
-                              "machine": "alarm-3", "retiring": False, "group": "Izeron"}
+                              "machine": "alarm-3", "retiring": False, "group": "Beaufort"}
     assert (nodes["node7"]["machine"], nodes["node7"]["site"]) == ("alarm-4", "izeron")
     assert [n for n in nodes if nodes[n]["retiring"]] == []  # plus de groupe « Legacy (Izeron) »
     assert [n for n in nodes if nodes[n]["voter"]] == ["node3", "node6", "node7"]
@@ -134,7 +134,7 @@ def test_whatif_default_scenarios(client, admin_headers, fake_cluster):
     assert beaufort["alerted_by"] == [
         "email INV-172 « passerelle muette » alarm-1 par le leader après 10 min",
         "email INV-185 « site sans modem » Beaufort par le leader après 10 min",
-        "email INV-189 « nœud injoignable » node4 + node5 par le leader après 10 min",
+        "email INV-189 « nœud injoignable » node4 + node5 + node6 par le leader après 10 min",
         "email INV-144 « escalade sans appel » par le leader pendant une alarme"]
     ovh = whatif["ovh_down"]
     assert ovh["untestable"] is False and ovh["leader_possible"] is True
@@ -150,7 +150,8 @@ def test_whatif_adhoc(client, admin_headers):
     assert r.status_code == 200, r.text
     o = r.json()
     assert o["leader_possible"] is True
-    assert o["writable_from"]["beaufort"] is False and o["alarms_created"]["beaufort"] is False
+    # node6 (alarm-3, Beaufort) debout : Beaufort ecrit encore, mais sa passerelle (alarm-1 sur node4) est tombee
+    assert o["writable_from"]["beaufort"] is True and o["alarms_created"]["beaufort"] is False
     assert o["alarms_created"]["izeron"] is True
     g = client.get("/api/resilience/whatif?gateways=alarm-3,alarm-4", headers=admin_headers).json()
     assert g["alarms_created"] == {"izeron": False, "beaufort": True}

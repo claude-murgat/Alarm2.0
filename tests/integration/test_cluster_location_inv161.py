@@ -3,8 +3,8 @@ Tier 2 integration : INV-161 — /api/cluster donne le lieu (Izeron, Beaufort, O
 le badge « bientôt obsolète » de chaque noeud.
 
 Cluster de prod a 5 noeuds sur 3 lieux depuis le 2026-10-27 : NODE3 (OVH), onsite-1/2 (Izeron),
-alarm-1/2 (Beaufort simule) ; 7 noeuds depuis le 2026-11-05 : alarm-3/4 (node6/node7, futurs noeuds
-d'Izeron, non votants). Patroni est simule : seule la requete /cluster est interceptee.
+alarm-1/2 (Beaufort simule) ; 7 noeuds depuis le 2026-11-05 : alarm-3/4 (node6/node7, non votants) ;
+alarm-3 (node6) a Beaufort depuis le 2026-12-15, alarm-4 (node7) futur noeud d'Izeron. Patroni est simule : seule la requete /cluster est interceptee.
 """
 import io
 import json
@@ -70,7 +70,7 @@ def test_default_locations(client, patroni_cluster, no_stored_keys, monkeypatch)
     data = client.get("/api/cluster").json()
     assert _by_name(data, "location") == {"node2": None, "node3": "ovh",
                                           "node4": "beaufort", "node5": "beaufort",
-                                          "node6": "izeron", "node7": "izeron", "node9": None}
+                                          "node6": "beaufort", "node7": "izeron", "node9": None}
     assert data["local_location"] == "ovh"
 
 
@@ -84,7 +84,7 @@ def test_default_machines_and_retiring(client, patroni_cluster, no_stored_keys, 
                                          "node7": "alarm-4", "node9": "node9"}
     assert _by_name(data, "retiring") == {"node2": False, "node3": False, "node4": False,
                                           "node5": False, "node6": False, "node7": False, "node9": False}
-    assert (data["local_node"], data["local_machine"], data["local_location"]) == ("node6", "alarm-3", "izeron")
+    assert (data["local_node"], data["local_machine"], data["local_location"]) == ("node6", "alarm-3", "beaufort")
 
 
 def test_unknown_local_node_machine_is_its_name(client, patroni_cluster, no_stored_keys, monkeypatch):
