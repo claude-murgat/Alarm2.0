@@ -1591,7 +1591,7 @@ Exclut weekday 8-12 et 14-17 (heure locale Europe/Paris). Inclut WE et fériés.
 
 ### INV-120 [H] ✅ Déclenchement gateway level-based, reconciliation backend
 Chaque gateway on-site (1 par nœud, identifiée par `gateway_id`) poll son
-contact sec NC à intervalle régulier (`DRY_CONTACT_POLL_SECONDS`, défaut 5 s)
+contact sec NC à intervalle régulier (1 à 5 s, réglé depuis le web, défaut 5 s, INV-202)
 et POST `/internal/alarms/report-state` (auth `X-Gateway-Key`) avec son
 état observé. Le backend **reconcilie** ensuite l'état "alarme gateway
 active" avec les états reportés par les gateways alive selon la
@@ -1604,7 +1604,7 @@ Body : `{"gateway_id": "<string>", "state": "open" | "closed"}`
 - `state="closed"` = contact NC fermé = état au repos.
 - `state="no_sensor"` = passerelle vivante sans contact lisible (Arduino absent ou muet) : tient `last_seen`, hors agrégation (INV-194).
 
-Réponse : `{"alarm_active": bool, "dissensus": bool}` (debug gateway).
+Réponse : `{"alarm_active": bool, "dissensus": bool, "dry_contact_poll_seconds": float}` (debug gateway ; cadence du poll, INV-202).
 
 **Logique backend** (à chaque POST) :
 1. **UPSERT** dans table `gateway_states` (`gateway_id` PK, `state`, `last_seen=clock_now()`).
@@ -1783,6 +1783,21 @@ pour éviter qu'entre re-POST séquentiels d'une gateway après `advance-clock`,
 l'autre gateway soit considérée temporairement silencieuse et fasse reset
 spurieux du `sensor_dissensus_since`. En prod, chaque gateway poll toutes
 les 5s donc les 2 sont en permanence "alive" sur la fenêtre 15s par défaut.
+
+### INV-202 [H] ❌ Lecture du contact sec réglable depuis le web, de 1 à 5 s (2026-12-15)
+Demande du propriétaire du 2026-12-15 : « fais en sorte que la tempo de la lecture du contact sec (1 et 5 sec) soit configurable depuis l'app web ». Jusqu'ici, chaque passerelle lisait son contact sec et envoyait `report-state` (INV-120) toutes les `DRY_CONTACT_POLL_SECONDS` secondes, variable d'environnement de la machine (5 s par défaut) ; alarm-1 et alarm-3 avaient été passées à 1 s à la main.
+- **Réglage** : clé `SystemConfig` `dry_contact_poll_seconds`, un nombre de secondes, **de 1 à 5 inclus** (décimales acceptées). Clé absente → **5 s**.
+- **Écriture** : `POST /api/config/system` `{"key": "dry_contact_poll_seconds", "value": "<nombre>"}`, admins seulement (INV-077 : un non-admin → `403`, rien d'enregistré). Une valeur hors de [1, 5] ou qui n'est pas un nombre (`0`, `0.5`, `6`, `abc`, vide) → `422` avec un message, **rien d'enregistré** (la valeur d'avant reste). Audit `config_changed` comme pour les autres clés. Les autres clés ne changent pas.
+- **Transmission** : la réponse de `POST /internal/alarms/report-state` porte la valeur en vigueur, `"dry_contact_poll_seconds": <nombre>` ; **5** si la clé est absente, ou illisible en base (écrite à la main) : ce réglage ne fait jamais échouer un `report-state`. Pas de nouvelle route, pas de relance des passerelles.
+- **Passerelle**, pour les deux sources (`HostDryContactMonitorThread`, Arduino ; `DryContactMonitorThread`, modem) : après chaque rapport (`open`, `closed` ou `no_sensor`), l'attente avant le rapport suivant est la valeur reçue si c'est un nombre de [1, 5]. Sinon, `DRY_CONTACT_POLL_SECONDS`, gardée comme repli : champ absent (serveur pas encore à jour), valeur invalide, serveur injoignable ou en erreur. Un réglage s'applique donc au rapport suivant de chaque passerelle, en 5 s au plus.
+- **Inchangé** : la recherche de l'Arduino toutes les 5 s quand aucun port n'est trouvé (INV-183, INV-194) ; la fraîcheur de l'Arduino (`DRY_CONTACT_LIVENESS_SECONDS`) ; la fenêtre de vivacité du backend (`GATEWAY_LIVENESS_WINDOW_SECONDS`, 15 s).
+- **Web** : onglet Escalade, carte « Configuration » (admins seulement, comme le délai d'escalade et l'email d'alerte). Champ « Lecture du contact sec (s) », de 1 à 5, qui affiche la valeur en vigueur (5 si la clé est absente), et bouton « Sauvegarder » qui envoie `POST /api/config/system`. Une ligne d'aide : 1 s = alarme plus rapide, 5 s = défaut.
+- **Pourquoi 5 s au plus** : le backend tient une passerelle pour vivante 15 s après son dernier rapport (INV-122, INV-172, INV-195), soit 3 rapports à 5 s. Plus lent, une passerelle saine paraîtrait muette entre deux rapports. **1 s au moins** : un `report-state` par seconde et par passerelle, déjà en service sur alarm-1 et alarm-3.
+- **Valeur commune** : le réglage vaut pour **toutes** les passerelles, la variable d'environnement n'est plus qu'un repli. Une passerelle réglée à la main à 1 s (alarm-1, alarm-3) passe à 5 s dès qu'un backend à jour lui répond, tant que le web n'est pas réglé à 1 s.
+- **Couverture** :
+  - Integration `tests/integration/test_dry_contact_poll_inv202.py` (vrai `report-state`) : 5 sans réglage ; 1, 2,5 et 5 enregistrés puis renvoyés ; `0`, `0.5`, `6`, `abc`, vide → `422`, valeur d'avant gardée ; non-admin → `403` ; valeur illisible en base → `report-state` répond quand même, avec 5.
+  - Unit `tests/unit/test_gateway_plug_anywhere.py` (vraies boucles des deux sources, vrai `_report_dry_contact_state`, faux backend) : le rapport suivant suit la valeur du serveur (1 s), puis revient au repli de l'environnement quand le serveur est injoignable, pas à jour, ou renvoie `0.5`, `6`, `abc`.
+  - Playwright `tests/test_frontend.py::TestDryContactPoll` (hors CI, comme tout `test_frontend.py`) : le champ affiche 5, « Sauvegarder » envoie la clé et la valeur, la valeur est enregistrée.
 
 ### Migrations DB (PR1)
 

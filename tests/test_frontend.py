@@ -690,6 +690,27 @@ class TestEscalationDelay:
                      json={"minutes": 15}, timeout=3)
 
 
+class TestDryContactPoll:
+    """INV-202 : lecture du contact sec reglee depuis le web (1 a 5 s, 5 par defaut)."""
+
+    def test_shows_current_value_and_saves_it(self, dashboard: Page, primary_url):
+        hdr = _admin_headers(primary_url)
+        try:
+            dashboard.locator(".tab:text('Escalade')").click()
+            field = dashboard.locator("#dryContactPoll")
+            expect(field).to_have_value("5")  # cle absente : defaut
+            field.fill("1")
+            with dashboard.expect_request("**/api/config/system") as req_info:
+                dashboard.locator("#dryContactPoll + button").click()
+            assert req_info.value.post_data_json == {"key": "dry_contact_poll_seconds", "value": "1"}
+            expect(dashboard.locator("#snackbar")).to_contain_text("Action effectuée")
+            config = requests.get(f"{primary_url}/api/config/system", headers=hdr, timeout=5).json()
+            assert config["dry_contact_poll_seconds"] == "1"
+        finally:
+            requests.post(f"{primary_url}/api/config/system", headers=hdr, timeout=5,
+                          json={"key": "dry_contact_poll_seconds", "value": "5"})
+
+
 # ---------------------------------------------------------------------------
 # Autorefresh 5s : ne doit jamais ecraser une saisie non enregistree
 # (bug terrain 2026-10-12 : email d'alerte impossible a saisir, numero de
