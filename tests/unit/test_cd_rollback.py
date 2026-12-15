@@ -57,9 +57,9 @@ def run(h, node):
     return p.returncode, calls, p.stderr
 
 
-# Jour du demenagement (INV-090) : node6/node7 voteurs, relances comme node3 ; node4/node5 non votants.
+# Jour du demenagement (INV-090, disposition du 2026-12-15) : node5/node7 voteurs, relances comme node3 ; node4/node6 non votants.
 @pytest.mark.parametrize("node, services", [(3, ""), (4, " --no-deps patroni backend"),
-                                            (5, " --no-deps patroni backend"), (6, ""), (7, "")])
+                                            (5, ""), (6, " --no-deps patroni backend"), (7, "")])
 def test_compose_up_receives_secret_key_from_env_prod_secrets(cd, node, services):
     rc, calls, err = run(cd, node)
     assert rc == 0, err

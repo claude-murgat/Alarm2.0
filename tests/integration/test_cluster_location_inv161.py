@@ -4,7 +4,9 @@ le badge « bientôt obsolète » de chaque noeud.
 
 Cluster de prod a 5 noeuds sur 3 lieux depuis le 2026-10-27 : NODE3 (OVH), onsite-1/2 (Izeron),
 alarm-1/2 (Beaufort simule) ; 7 noeuds depuis le 2026-11-05 : alarm-3/4 (node6/node7, non votants) ;
-alarm-3 (node6) a Beaufort depuis le 2026-12-15, alarm-4 (node7) futur noeud d'Izeron. Patroni est simule : seule la requete /cluster est interceptee.
+alarm-3 (node6) a Beaufort depuis le 2026-12-15. Etat final du jour du demenagement (disposition du
+2026-12-15) : alarm-2/4 (node5/node7) a Izeron, alarm-1/3 (node4/node6) a Beaufort, onsite-1/2 retires.
+Patroni est simule : seule la requete /cluster est interceptee.
 """
 import io
 import json
@@ -69,7 +71,7 @@ def test_default_locations(client, patroni_cluster, no_stored_keys, monkeypatch)
     monkeypatch.setenv("NODE_NAME", "node3")
     data = client.get("/api/cluster").json()
     assert _by_name(data, "location") == {"node2": None, "node3": "ovh",
-                                          "node4": "beaufort", "node5": "beaufort",
+                                          "node4": "beaufort", "node5": "izeron",
                                           "node6": "beaufort", "node7": "izeron", "node9": None}
     assert data["local_location"] == "ovh"
 
@@ -118,7 +120,7 @@ def test_machines_and_retiring_follow_system_config(client, patroni_cluster, mon
         assert machine["node4"] == "node4"  # absent de la cle enregistree -> nom Patroni
         assert retiring["node4"] is True and retiring["node2"] is False and retiring["node6"] is False
         group = _by_name(data, "group")  # le groupe suit retiring_nodes ; retiring -> toujours « Legacy (Izeron) »
-        assert (group["node4"], group["node6"]) == ("Legacy (Izeron)", "Izeron")
+        assert (group["node4"], group["node6"]) == ("Legacy (Izeron)", "Beaufort")
         assert data["local_machine"] == "vieux-pc"
     finally:
         _set("node_machines", None)
@@ -131,5 +133,5 @@ def test_default_groups(client, patroni_cluster, no_stored_keys, monkeypatch):
     monkeypatch.setenv("NODE_NAME", "node3")
     data = client.get("/api/cluster").json()
     assert _by_name(data, "group") == {"node2": "Lieu inconnu", "node3": "OVH",
-                                       "node4": "Beaufort", "node5": "Beaufort", "node6": "Izeron",
+                                       "node4": "Beaufort", "node5": "Izeron", "node6": "Beaufort",
                                        "node7": "Izeron", "node9": "Lieu inconnu"}

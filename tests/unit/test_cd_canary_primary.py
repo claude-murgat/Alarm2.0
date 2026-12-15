@@ -24,7 +24,7 @@ import pytest
 pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "alarm-cd-canary.sh"
-# Jour du demenagement (INV-090) : node1/node2 retires, voteurs par defaut du canary 3, 6, 7.
+# Jour du demenagement (INV-090, disposition du 2026-12-15) : node1/node2 retires, voteurs par defaut du canary 3, 5, 7.
 IP = {"node3": "10.99.0.1", "node4": "10.99.0.4", "node5": "10.99.0.5", "node6": "10.99.0.6", "node7": "10.99.0.7"}
 
 SSH = r"""#!/usr/bin/env bash

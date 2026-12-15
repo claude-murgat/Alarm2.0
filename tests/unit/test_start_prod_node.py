@@ -1,7 +1,8 @@
 """INV-167 (amende 2026-11-05) : `start-prod-node.sh` accepte les noeuds de prod 3 a 7 ; les non votants
-(node4, node5) ne lancent que Patroni + backend, jamais de conteneur etcd. Etat final du jour du demenagement (INV-090) : node1/node2 retires, voteurs etcd 3, 6, 7.
+(node4, node6) ne lancent que Patroni + backend, jamais de conteneur etcd. Etat final du jour du demenagement
+(INV-090, disposition du 2026-12-15) : node1/node2 retires, voteurs etcd 3, 5, 7.
 
-node6/node7 = alarm-3/alarm-4 (alarm-3 a Beaufort, alarm-4 futur noeud d'Izeron). Un etcd lance par erreur sur un non votant
+node4/node6 = alarm-1/alarm-3 (Beaufort, non votants) ; node5/node7 = alarm-2/alarm-4 (Izeron, voteurs). Un etcd lance par erreur sur un non votant
 tenterait de demarrer un membre inconnu du cluster etcd. Le vrai script tourne depuis un dossier qui
 tient lieu de /opt/alarm (vrais `.env.prod.nodeN` du depot), contre de faux `ip` / `docker` (PATH).
 """
@@ -58,36 +59,32 @@ def run(h, node):
 def test_each_prod_node_starts_non_voters_without_etcd(h, node):
     rc, calls, out = run(h, node)
     assert rc == 0, out
-    services = " --no-deps patroni backend" if node in (4, 5) else ""  # voteurs 3, 6, 7 : etcd compris
+    services = " --no-deps patroni backend" if node in (4, 6) else ""  # voteurs 3, 5, 7 : etcd compris
     assert calls == [f"compose --env-file .env.prod.node{node} -p node{node} pull{services.replace(' --no-deps', '')}",
                      f"compose --env-file .env.prod.node{node} -p node{node} up -d{services}"], calls
 
 
-@pytest.mark.parametrize("node", [6, 7])
-def test_node6_node7_env_files_advertise_their_wireguard_ip(node):
+@pytest.mark.parametrize("node, order", [
+    (3, (4, 5, 6, 7)),
+    # INV-174 / INV-090 : le pair du meme site d'abord, puis node3 (OVH), puis l'autre site.
+    (4, (6, 1, 5, 7)), (6, (4, 1, 5, 7)),  # Beaufort : alarm-1, alarm-3
+    (5, (7, 1, 4, 6)), (7, (5, 1, 4, 6)),  # Izeron : alarm-2, alarm-4
+])
+def test_prod_env_files_advertise_their_wireguard_ip_and_peer_same_site_first(node, order):
     env = (REPO / f".env.prod.node{node}").read_text().splitlines()
-    assert f"NODE_NAME=node{node}" in env and f"ADVERTISE_HOST=10.99.0.{node}" in env
+    wg = "10.99.0.1" if node == 3 else f"10.99.0.{node}"
+    assert f"NODE_NAME=node{node}" in env and f"ADVERTISE_HOST={wg}" in env
     peers = next(l for l in env if l.startswith("PEER_TEST_URLS=")).split("=", 1)[1].split(",")
-    others = [f"http://10.99.0.{i}:8000" for i in (1, 4, 5, 6, 7) if i != node]
-    assert sorted(peers) == sorted(others)  # les 4 autres backends, une fois chacun (plus onsite-1/2)
-    assert peers[0] == "http://10.99.0.1:8000"  # node3 cloud d'abord
+    assert peers == [f"http://10.99.0.{i}:8000" for i in order]  # les 4 autres backends, plus onsite-1/2 (.2/.3)
 
 
-@pytest.mark.parametrize("node", [3, 4, 5])
-def test_existing_nodes_peer_with_node6_and_node7_last(node):
-    env = (REPO / f".env.prod.node{node}").read_text().splitlines()
-    peers = next(l for l in env if l.startswith("PEER_TEST_URLS=")).split("=", 1)[1].split(",")
-    assert peers[-2:] == ["http://10.99.0.6:8000", "http://10.99.0.7:8000"]
-    assert len(peers) == 4 and len(set(peers)) == 4  # plus onsite-1/2 (10.99.0.2/.3)
-
-
-ETCD_HOSTS = "10.99.0.1:2379,10.99.0.6:2379,10.99.0.7:2379"
-ETCD_INITIAL_CLUSTER = "node3=http://10.99.0.1:2380,node6=http://10.99.0.6:2380,node7=http://10.99.0.7:2380"
+ETCD_HOSTS = "10.99.0.1:2379,10.99.0.5:2379,10.99.0.7:2379"
+ETCD_INITIAL_CLUSTER = "node3=http://10.99.0.1:2380,node5=http://10.99.0.5:2380,node7=http://10.99.0.7:2380"
 
 
 @pytest.mark.parametrize("node", [3, 4, 5, 6, 7])
 def test_every_prod_env_lists_the_3_final_etcd_voters(node):
-    """INV-090, jour du demenagement : voteurs node3, node6, node7 (Patroni de chaque noeud ;
+    """INV-090, jour du demenagement : voteurs node3, node5, node7 (Patroni de chaque noeud ;
     ETCD_INITIAL_CLUSTER ne sert qu'au premier demarrage d'un voteur)."""
     env = (REPO / f".env.prod.node{node}").read_text().splitlines()
     assert f"ETCD_HOSTS={ETCD_HOSTS}" in env

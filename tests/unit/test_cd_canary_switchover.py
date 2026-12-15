@@ -139,7 +139,7 @@ def test_leader_without_completed_switchover_is_not_restarted(h, case, cluster, 
 
 
 @pytest.mark.parametrize("replicas, pending, chosen", [
-    # Un votant etcd (3, 6, 7 par defaut, jour du demenagement) avant un non votant, meme mieux synchronise.
+    # Un votant etcd (3, 5, 7 par defaut, jour du demenagement) avant un non votant, meme mieux synchronise.
     ([member("node7", lag=5_000_000), member("node4", lag=0)], None, "node7"),
     # Entre votants : le plus petit lag.
     ([member("node7", lag=900), member("node3", lag=10)], None, "node3"),

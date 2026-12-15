@@ -267,7 +267,7 @@ def test_default_scenarios_add_legacy_unplugged_when_nodes_are_retiring():
 
 def test_legacy_unplugged_today_no_leader():
     """onsite-1/2 debranches avec les 3 voteurs d'aujourd'hui : node3 seul voteur -> aucun leader. C'est ce
-    que corrige le jour du demenagement (node6/node7 voteurs, node1/node2 retires d'etcd)."""
+    que corrige le jour du demenagement (node5/node7 voteurs, node1/node2 retires d'etcd)."""
     o = evaluate(TODAY, scen("legacy_unplugged", TODAY))
     assert o.leader_possible is False and o.escalation_running is False
     assert o.why == "1/3 voteurs etcd joignables"
