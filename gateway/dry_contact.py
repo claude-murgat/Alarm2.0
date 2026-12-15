@@ -106,3 +106,14 @@ def armed_state(state: str, serial: str | None, armed: set) -> tuple[str, bool]:
     if state == "open":
         return "no_sensor", False
     return state, True
+
+
+def next_poll_seconds(response, fallback: float) -> float:
+    """INV-202 : attente avant le prochain rapport. La valeur réglée depuis le web, renvoyée par
+    `report-state`, si c'est un nombre de 1 à 5 s ; sinon `fallback` (DRY_CONTACT_POLL_SECONDS) :
+    serveur injoignable (None), pas encore à jour (champ absent) ou valeur invalide."""
+    try:
+        v = float(response["dry_contact_poll_seconds"])
+    except (TypeError, KeyError, ValueError):
+        return fallback
+    return v if 1 <= v <= 5 else fallback

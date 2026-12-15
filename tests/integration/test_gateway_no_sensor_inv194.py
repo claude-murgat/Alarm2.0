@@ -98,19 +98,19 @@ def test_open_and_no_sensor_creates_then_closing_resolves_without_dissensus(setu
     monkeypatch.setenv("GATEWAY_LIVENESS_WINDOW_SECONDS", "3600")
     client = setup
     with patch("backend.app.email_service.send_alert_email") as mail:
-        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": False, "dissensus": False}
-        assert _report(client, "alarm-1", "open") == {"alarm_active": True, "dissensus": False}
-        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": True, "dissensus": False}
+        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": False, "dissensus": False, "dry_contact_poll_seconds": 5}
+        assert _report(client, "alarm-1", "open") == {"alarm_active": True, "dissensus": False, "dry_contact_poll_seconds": 5}
+        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": True, "dissensus": False, "dry_contact_poll_seconds": 5}
         [(status, since)] = _gateway_alarms()
         assert status in ("active", "escalated") and since is None, "alarme creee, sans desaccord"
 
         _advance(client, 6 * 60)  # au-dela du seuil de desaccord (5 min)
         _report(client, "alarm-1", "open")
-        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": True, "dissensus": False}
+        assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": True, "dissensus": False, "dry_contact_poll_seconds": 5}
         [(status, since)] = _gateway_alarms()
         assert status in ("active", "escalated") and since is None
 
-        assert _report(client, "alarm-1", "closed") == {"alarm_active": False, "dissensus": False}
+        assert _report(client, "alarm-1", "closed") == {"alarm_active": False, "dissensus": False, "dry_contact_poll_seconds": 5}
         assert _gateway_alarms() == [("resolved", None)], "resolue, pas bloquee par la passerelle sans capteur"
     subjects = [c.kwargs.get("subject", "") for c in mail.call_args_list]
     assert not any("discordance" in s.lower() for s in subjects), subjects
@@ -118,7 +118,7 @@ def test_open_and_no_sensor_creates_then_closing_resolves_without_dissensus(setu
 
 def test_no_sensor_alone_neither_creates_nor_resolves(setup):
     client = setup
-    assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": False, "dissensus": False}
+    assert _report(client, "alarm-2", "no_sensor") == {"alarm_active": False, "dissensus": False, "dry_contact_poll_seconds": 5}
     assert _gateway_alarms() == [], "aucune alarme sans capteur"
     _report(client, "alarm-1", "open")
     _advance(client, 20)  # alarm-1 se tait (> 15 s) : son contact n'est plus lu
