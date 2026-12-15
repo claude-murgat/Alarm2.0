@@ -67,7 +67,7 @@ Convention : `/root/apache-backup-*`. Retour arrière : recopier depuis `$B`, pu
    apache2ctl configtest && systemctl reload apache2
    ```
 5. **Nœud** : `sudo alarm-node-check` → `wg1`, `wg1_facade`, `wg1_ufw` OK ; le backend reçoit les sondes
-   `/health` du VPS toutes les 10 s (`docker logs --since 1m nodeN-backend-1 2>&1 | grep -c 'GET /health'`).
+   `/health` du VPS toutes les 3 s (`docker logs --since 1m nodeN-backend-1 2>&1 | grep -c 'GET /health'`).
 
 ## Retirer un nœud (jour du déménagement : onsite-1 `.5`, onsite-2 `.6`)
 
