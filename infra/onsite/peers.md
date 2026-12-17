@@ -10,10 +10,10 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 | `10.99.0.1` | NODE3 cloud (hors-site) | _hostname OVH_ | `51.210.105.102:51820` |
 | `10.99.0.2` | NODE1 onsite-1 — **retiré le jour du déménagement** (plus membre etcd ni déployé) | onsite-1.alarm.local | `192.168.1.50:51820` |
 | `10.99.0.3` | NODE2 onsite-2 — **retiré le jour du déménagement** | onsite-2.alarm.local | `192.168.1.51:51820` |
-| `10.99.0.4` | node4 alarm-1 (site beaufort, passerelle) — **non votant etcd** | alarm-1 | `172.16.1.118:51820` (LAN Beaufort, derrière NAT `92.103.41.246`) ; relayé par NODE3, **pair LAN direct avec alarm-3** (avant le jour J : avec alarm-2) |
-| `10.99.0.5` | node5 alarm-2 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-2 | `192.168.1.120:51820` (LAN Izeron ; `172.16.1.119` à Beaufort avant) ; relayé par NODE3, **pair LAN direct avec alarm-4** (avant le jour J : avec alarm-1) |
-| `10.99.0.6` | node6 alarm-3 (site beaufort, définitif depuis le 2026-12-15, passerelle) — **non votant etcd** | alarm-3 | `172.16.1.120:51820` (LAN Beaufort, derrière NAT `92.103.41.246`) ; relayé par NODE3, **pair LAN direct avec alarm-1** (avant le jour J : avec alarm-4) |
-| `10.99.0.7` | node7 alarm-4 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-4 | `192.168.1.121:51820` (idem ; `172.16.1.121` avant) ; relayé par NODE3, **pair LAN direct avec alarm-2** (avant le jour J : avec alarm-3) |
+| `10.99.0.4` | node4 alarm-1 (site beaufort, gateway) — **non votant etcd** | alarm-1 | derrière NAT `92.103.41.246`, relayé par NODE3 |
+| `10.99.0.5` | node5 alarm-2 (site beaufort) — **non votant etcd** | alarm-2 | derrière NAT `92.103.41.246`, relayé par NODE3 |
+| `10.99.0.6` | node6 alarm-3 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-3 | `192.168.1.120:51820` (LAN Izeron ; `172.16.1.120` à Beaufort avant) ; relayé par NODE3, **pair LAN direct avec alarm-4** |
+| `10.99.0.7` | node7 alarm-4 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-4 | `192.168.1.121:51820` (idem ; `172.16.1.121` avant) ; relayé par NODE3, **pair LAN direct avec alarm-3** |
 
 > **Relais NODE3 (nœuds 4/5, 2026-10-27)** : le site beaufort ne joint pas directement le
 > LAN des onsite. Tout le trafic inter-sites passe par NODE3 en étoile : NODE3 route
@@ -23,22 +23,15 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 > apprentissage par `PersistentKeepalive` depuis le site NAT'd). Un peer plus spécifique
 > (`/32`, ex. lien LAN direct onsite-1 ↔ onsite-2) reste prioritaire sur le `/24` du relais.
 
-> **Exception : un pair LAN direct entre les deux machines d'un site (décision du propriétaire du
-> 2026-11-23 pour les voteurs d'Izeron ; paires du 2026-12-15)**. Chaque machine déclare l'autre
-> (`AllowedIPs = <IP WG de l'autre>/32`, `Endpoint = <IP LAN de l'autre>:51820`, sans
-> `PersistentKeepalive`). Paires finales :
-> - **Izeron : alarm-2 ↔ alarm-4** (`192.168.1.120` ↔ `192.168.1.121`) : les deux voteurs etcd d'Izeron
->   (INV-090). Sans ce pair, node5 ↔ node7 passe par NODE3 : OVH en panne = 1 voteur sur 3 de chaque
->   côté, plus de leader. Posé le jour du déménagement, à Izeron.
-> - **Beaufort : alarm-1 ↔ alarm-3** (`172.16.1.118` ↔ `172.16.1.120`) : non votants, trafic local
->   seulement (sans effet sur le quorum). Les deux sont déjà à leur place : peut être posé **avant** le
->   jour J (étape facultative du runbook), sans toucher aux pairs d'aujourd'hui.
-> - Pairs d'avant le jour J, tous à Beaufort : alarm-1 ↔ alarm-2 (historique) et alarm-3 ↔ alarm-4
->   (2026-11-23, sur `172.16.1.120/.121`). **Retirés le jour J** des deux côtés, avant le départ
->   d'alarm-2 et d'alarm-4 (`docs/REPLACE_ONSITE_NODE.md`, étape 1) : un `/32` périmé ne retombe pas
->   sur le relais (`docs/STANDARD_MACHINE.md` §9.3).
-> Après toute modification de `wg0.conf` : `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'`
-> (en root : `wg0.conf` est en 600).
+> **Exception : pair LAN alarm-3 ↔ alarm-4 (décision du propriétaire du 2026-11-23)** : les deux
+> voteurs etcd d'Izeron (INV-090) se déclarent l'un l'autre (`AllowedIPs = 10.99.0.7/32` sur alarm-3,
+> `10.99.0.6/32` sur alarm-4, `Endpoint = <IP LAN de l'autre>:51820`, sans `PersistentKeepalive`).
+> Sans lui, node6 ↔ node7 passe par NODE3 : OVH en panne = 1 voteur sur 3 de chaque côté, plus de
+> leader. Posé à Beaufort sur leurs IP `172.16.1.120/.121` ; le jour du déménagement, après le
+> changement d'IP, repointer les **deux** `Endpoint =` sur les IP d'Izeron puis
+> `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` sur chacun (`docs/STANDARD_MACHINE.md` §9.3 : quand
+> les deux changent d'IP, WireGuard ne retrouve pas seul le chemin direct ; un `/32` périmé ne retombe
+> pas sur le relais).
 
 > **Déménagement de site (2026-06)** : les onsite sont passés du LAN `172.16.0.0/16`
 > (endpoints `172.16.1.120/.121`) au LAN `192.168.1.0/24`. IP désormais **statiques et
@@ -80,8 +73,7 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 | 2026-05-09 | NODE3 (10.99.0.1) | onsite-2 (10.99.0.3) | 16.6 ms | retour bidirectionnel OK |
 | 2026-06-19 | onsite-1 (10.99.0.2) | onsite-2 (10.99.0.3) | 0.75 ms | LAN direct **rétabli** après déménagement — endpoints repointés `172.16.1.x` → `192.168.1.5x` |
 | 2026-06-19 | onsite-2 (10.99.0.3) | onsite-1 (10.99.0.2) | 0.99 ms | retour bidirectionnel OK (nouveau LAN) |
-| _jour J_ | alarm-2 (10.99.0.5) | alarm-4 (10.99.0.7) | _à mesurer_ (< 1 ms attendu) | LAN direct à Izeron (`192.168.1.120` ↔ `.121`) ; `sudo wg show wg0 latest-handshakes` + `ping -c3 10.99.0.7` |
-| _jour J ou avant_ | alarm-1 (10.99.0.4) | alarm-3 (10.99.0.6) | _à mesurer_ (< 1 ms attendu) | LAN direct à Beaufort (`172.16.1.118` ↔ `.120`) ; `ping -c3 10.99.0.6` |
+| _jour J_ | alarm-3 (10.99.0.6) | alarm-4 (10.99.0.7) | _à mesurer_ (< 1 ms attendu) | LAN direct à Izeron, endpoints repointés `172.16.1.120/.121` → `192.168.1.120/.121` ; `sudo wg show wg0 latest-handshakes` + `ping -c3 10.99.0.7` |
 
 ## Procédure d'ajout d'un peer
 
