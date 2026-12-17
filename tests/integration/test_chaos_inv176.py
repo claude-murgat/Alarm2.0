@@ -2,8 +2,8 @@
 Tier 2 integration : INV-176/177/179 — panne controlee : POST/GET/DELETE /api/chaos (admin),
 GET /internal/chaos/next et POST /internal/chaos/{id}/events (cle passerelle, leader seul).
 
-Patroni est simule par `urlopen` (motif de test_cluster_location_inv161.py) : 5 membres sains (node3 a
-node7, etat final du jour du demenagement), leader node3. La base SQLite est partagee avec les autres tests : les alarmes actives laissees
+Patroni est simule par `urlopen` (motif de test_cluster_location_inv161.py) : 7 membres sains,
+leader node3. La base SQLite est partagee avec les autres tests : les alarmes actives laissees
 par eux sont mises de cote (resolved) le temps du test, puis restaurees.
 """
 import io
@@ -110,16 +110,16 @@ def test_non_admin_forbidden(clean, client, user1_headers):
 def test_whole_izeron_refused_quorum(clean, client, admin_headers):
     r = client.post("/api/chaos", json={"nodes": "site:izeron", "mode": "stop", "minutes": 2}, headers=admin_headers)
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == "node5, node7 : quorum etcd perdu — refusé"  # jour J : Izeron = node5 + node7
+    assert r.json()["detail"] == "node6, node7 : quorum etcd perdu — refusé"  # jour J : Izeron = node6 + node7
     assert client.get("/api/chaos", headers=admin_headers).json() == []
 
 
-def test_node5_alone_accepted_and_two_voters_still_refused(clean, client, admin_headers):
-    """Jour du demenagement : node5/node7 (alarm-2/alarm-4, Izeron) voteurs ; jamais deux voteurs, un seul permis."""
+def test_node6_alone_accepted_and_two_voters_still_refused(clean, client, admin_headers):
+    """Jour du demenagement : node6/node7 (alarm-3/alarm-4) voteurs ; jamais deux voteurs, un seul permis."""
     r = client.post("/api/chaos", json={"nodes": "node3,node7", "mode": "stop", "minutes": 2}, headers=admin_headers)
     assert r.status_code == 409 and r.json()["detail"] == "node3, node7 : quorum etcd perdu — refusé"
-    created = _request(client, admin_headers, nodes="node5")
-    assert created["nodes"] == ["node5"] and created["status"] == "pending"
+    created = _request(client, admin_headers, nodes="node6")
+    assert created["nodes"] == ["node6"] and created["status"] == "pending"
 
 
 def test_node6_missing_from_patroni_refused(clean, client, admin_headers, monkeypatch):
@@ -139,10 +139,10 @@ def test_active_alarm_refused(clean, client, admin_headers):
 def test_request_then_claim_once(clean, client, admin_headers):
     before = len(_audits("chaos_requested"))
     created = _request(client, admin_headers, nodes="site:beaufort", minutes=3)
-    assert created["status"] == "pending" and created["nodes"] == ["node4", "node6"] and created["minutes"] == 3
+    assert created["status"] == "pending" and created["nodes"] == ["node4", "node5", "node6"] and created["minutes"] == 3
     requested = _audits("chaos_requested")[before:]
     assert len(requested) == 1 and requested[0][0] is not None  # admin
-    assert requested[0][1]["chaos_id"] == created["id"] and requested[0][1]["nodes"] == "node4,node6"
+    assert requested[0][1]["chaos_id"] == created["id"] and requested[0][1]["nodes"] == "node4,node5,node6"
 
     # un seul test a la fois
     r = client.post("/api/chaos", json={"nodes": "node3", "mode": "stop", "minutes": 1}, headers=admin_headers)
@@ -153,8 +153,8 @@ def test_request_then_claim_once(clean, client, admin_headers):
     assert r.status_code == 200, r.text
     claimed = r.json()
     assert claimed["id"] == created["id"] and claimed["status"] == "claimed" and claimed["claimed_at"]
-    assert claimed["nodes"] == ["node4", "node6"] and claimed["mode"] == "stop"
-    assert claimed["voters"] == ["node3", "node5", "node7"]  # etcd_voters, pour la sonde etcd du runner
+    assert claimed["nodes"] == ["node4", "node5"] and claimed["mode"] == "stop"
+    assert claimed["voters"] == ["node3", "node6", "node7"]  # etcd_voters, pour la sonde etcd du runner
     assert client.get("/internal/chaos/next", headers=GW).json() is None
     assert _row(client, admin_headers, created["id"])["status"] == "claimed"
 
@@ -175,14 +175,14 @@ def test_internal_next_on_replica_503(clean, client, admin_headers):
 
 def test_voters_read_from_etcd_voters_config(clean, client, admin_headers):
     from backend.app.models import SystemConfig
-    clean.add(SystemConfig(key="etcd_voters", value="node5,node4,node6"))
+    clean.add(SystemConfig(key="etcd_voters", value="node6,node4,node5"))
     clean.commit()
     try:
         r = client.post("/api/chaos", json={"nodes": "site:beaufort", "mode": "stop", "minutes": 2}, headers=admin_headers)
         assert r.status_code == 409, r.text
-        assert r.json()["detail"] == "node4, node6 : quorum etcd perdu — refusé"
-        created = _request(client, admin_headers, nodes="site:izeron")  # node5 seul voteur d'Izeron ici
-        assert created["nodes"] == ["node5", "node7"]
+        assert r.json()["detail"] == "node4, node5 : quorum etcd perdu — refusé"
+        created = _request(client, admin_headers, nodes="site:izeron")  # node6 seul voteur d'Izeron ici
+        assert created["nodes"] == ["node6", "node7"]
     finally:
         clean.query(SystemConfig).filter(SystemConfig.key == "etcd_voters").delete()
         clean.commit()
@@ -330,12 +330,12 @@ def test_claimed_late_site_runs_its_window_and_slow_restore_then_expires(clean, 
     created = _request(client, admin_headers, nodes="site:beaufort", minutes=2)
     client.get("/internal/chaos/next", headers=GW)
     client.post(f"/internal/chaos/{created['id']}/events", json={"kind": "started", "details": {}}, headers=GW)
-    # reclamee tard (verrou CD) ; node4 puis node6 lents a revenir (300 s chacun) : 2 + 5x2 + 2 = 14 min
-    _age(clean, created["id"], created_at=45, claimed_at=15, started_at=13)  # > ancienne marge (12)
+    # reclamee tard (verrou CD) ; node4, node5 puis node6 lents a revenir (300 s chacun) : 2 + 5x3 + 2 = 19 min
+    _age(clean, created["id"], created_at=50, claimed_at=20, started_at=18)  # > ancienne marge (12)
     r = client.post("/api/chaos", json={"nodes": "node5", "mode": "stop", "minutes": 1}, headers=admin_headers)
     assert r.status_code == 409 and r.json()["detail"] == "un test est déjà en cours"
     assert _row(client, admin_headers, created["id"])["status"] == "running"
-    _age(clean, created["id"], started_at=15)
+    _age(clean, created["id"], started_at=20)
     _request(client, admin_headers, nodes="node5", minutes=1)  # le POST expire l'ancienne, puis accepte
     row = _row(client, admin_headers, created["id"])
     assert row["status"] == "failed" and row["events"][-1]["details"]["reason"] == "timeout"

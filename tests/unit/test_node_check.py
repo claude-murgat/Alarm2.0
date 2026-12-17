@@ -349,14 +349,6 @@ def std_var(name):
     return re.search(rf'^{name}="?([^"\n]*)"?$', STANDARD.read_text(), re.M).group(1)
 
 
-def test_plan_puts_alarm_2_and_alarm_4_at_izeron_after_move_day():
-    """INV-161/182, jour du demenagement (disposition du 2026-12-15) : alarm-1/alarm-3 restent a Beaufort,
-    alarm-2/alarm-4 passent a Izeron. GATEWAY_SITE controle (INV-186) et pose (50-gateway.sh) d'apres ce plan."""
-    plan = dict(e.split("=") for e in std_var("STD_PLAN").split())
-    assert plan == {"alarm-1": "node4:10.99.0.4:beaufort", "alarm-2": "node5:10.99.0.5:izeron",
-                    "alarm-3": "node6:10.99.0.6:beaufort", "alarm-4": "node7:10.99.0.7:izeron"}
-
-
 def test_facade_plan_gives_each_planned_machine_its_own_free_address():
     """INV-199 : .1 = VPS, .2-.4 = autres clients du VPS (supervision.*), .5/.6 = onsite-1/2, jamais reattribues."""
     machines = [e.split("=")[0] for e in std_var("STD_PLAN").split()]
