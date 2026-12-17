@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 _ALERT_EMAIL = "direction.technique@charlesmurgat.test"
 KEY = "etcd_space_alert"
-HOSTS = ["10.99.0.2:2379", "10.99.0.3:2379", "10.99.0.1:2379"]  # node1, node2, node3
+HOSTS = ["10.99.0.6:2379", "10.99.0.7:2379", "10.99.0.1:2379"]  # voteurs node6, node7, node1 (INV-204)
 MB = 1048576
 NOSPACE = "memberID:10276657743932975437 alarm:NOSPACE "
 
@@ -117,7 +117,7 @@ def test_nospace_sends_a_second_email_and_defrag_rearms(etcd):
     with patch("backend.app.quorum_monitor.send_alert_email") as mail:
         etcd["tick"]()
         etcd["status"][HOSTS[0]] = _st(2048, nospace=True)
-        etcd["status"][HOSTS[2]] = None  # NODE3 injoignable : ne cache pas l'alarme des autres
+        etcd["status"][HOSTS[2]] = None  # OVH (node1) injoignable : ne cache pas l'alarme des autres
         etcd["tick"]()
         assert mail.call_count == 2
         kw = mail.call_args.kwargs

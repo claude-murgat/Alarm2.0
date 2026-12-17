@@ -2,7 +2,7 @@
 
 Un replica qui relaie une ecriture (INV-044) ou un heartbeat (INV-043) essaie d'abord le peer
 dont l'hote est celui du leader Patroni ; sinon l'ordre configure (PEER_TEST_URLS) est garde.
-Hotes de prod : node3 (OVH) 10.99.0.1, node1 10.99.0.2, node2 10.99.0.3 (cf .env.prod.node*).
+Hotes de prod : node1 (OVH) 10.99.0.1, node6 10.99.0.6, node7 10.99.0.7 (cf .env.prod.node*).
 """
 import pytest
 
@@ -10,7 +10,7 @@ from backend.app.logic.write_route import leader_first
 
 pytestmark = pytest.mark.unit
 
-OVH, IZ1, IZ2 = "http://10.99.0.1:8000", "http://10.99.0.2:8000", "http://10.99.0.3:8000"
+OVH, IZ1, IZ2 = "http://10.99.0.1:8000", "http://10.99.0.6:8000", "http://10.99.0.7:8000"
 
 
 def _cluster(leader_host, *replica_hosts):
@@ -21,11 +21,11 @@ def _cluster(leader_host, *replica_hosts):
 
 
 def test_leader_in_second_position_comes_first_others_keep_their_order():
-    assert leader_first([IZ1, OVH, IZ2], _cluster("10.99.0.1", "10.99.0.2", "10.99.0.3")) == [OVH, IZ1, IZ2]
+    assert leader_first([IZ1, OVH, IZ2], _cluster("10.99.0.1", "10.99.0.6", "10.99.0.7")) == [OVH, IZ1, IZ2]
 
 
 def test_leader_already_first_is_unchanged():
-    assert leader_first([OVH, IZ1, IZ2], _cluster("10.99.0.1", "10.99.0.2")) == [OVH, IZ1, IZ2]
+    assert leader_first([OVH, IZ1, IZ2], _cluster("10.99.0.1", "10.99.0.6")) == [OVH, IZ1, IZ2]
 
 
 def test_leader_host_unknown_to_peers_keeps_configured_order():

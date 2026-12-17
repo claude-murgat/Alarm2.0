@@ -4,6 +4,7 @@ Faits a la main pour alarm-3/alarm-4 le 2026-11-05 (scripts jetables, mots de pa
 reproductibles : machine reconnue par le plan de infra/onsite/standard.env, idempotents, sans aucun
 mot de passe. Les vrais scripts tournent dans une copie du depot, contre un faux / (ALARM_ROOT) et de
 fausses commandes (PATH) qui journalisent leurs appels.
+Renumerotation du 2026-12-18 (INV-204) : alarm-3 = node4 / 10.99.0.4 ; OVH = node1 (21-wireguard-node1.sh, OVH_SSH).
 """
 import hashlib
 import json
@@ -18,7 +19,7 @@ import pytest
 pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-N3 = "GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw="
+OVH = "GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw="  # cle WireGuard d'OVH (node1)
 NEWKEY = "kO/o+xzXVeKNQywK4UDupDRdnM7mZ5cBYauo32OxU2A="
 GENERIC = 'n=${0##*/}; echo "$n${*:+ $*}" >> "$H/calls.log"\n[ -f "$H/out/$n" ] && cat "$H/out/$n"\n' \
           'exit "$(cat "$H/rc/$n" 2>/dev/null || echo 0)"'
@@ -93,9 +94,9 @@ def test_unexpected_hostname_is_refused_before_any_change(h, script):
     assert calls(h) == []
 
 
-@pytest.mark.parametrize("script", [*NODE_SCRIPTS, "21-wireguard-node3.sh"])
+@pytest.mark.parametrize("script", [*NODE_SCRIPTS, "21-wireguard-node1.sh"])
 def test_root_scripts_refuse_a_normal_user(h, script):
-    rc, out = run(h, script, *NODE_SCRIPTS.get(script, ["10.99.0.6", NEWKEY]), uid=1000)
+    rc, out = run(h, script, *NODE_SCRIPTS.get(script, ["10.99.0.4", NEWKEY]), uid=1000)
     assert rc == 1 and "root" in out, out
     assert calls(h) == []
 
@@ -126,7 +127,7 @@ def test_harden_opens_ssh_and_backend_to_the_current_lan_only(h):
     assert "ufw allow from 172.16.0.0/16 to any port 8000 proto tcp comment Backend LAN site (apps Android)" in c
     assert "ufw allow in on wg0 comment Wireguard mesh prod inter-noeuds" in c
     # 2026-11-09 : Patroni (reseau Docker du projet) vers l'etcd local par l'IP WireGuard du plan (alarm-3)
-    assert "ufw allow from 172.18.0.0/16 to 10.99.0.6 port 2379 proto tcp comment Patroni (conteneur) -> etcd local" in c
+    assert "ufw allow from 172.18.0.0/16 to 10.99.0.4 port 2379 proto tcp comment Patroni (conteneur) -> etcd local" in c
     assert "ufw --force enable" in c
     assert "RuntimeWatchdogSec=30s" in (h / "root/etc/systemd/system.conf.d/watchdog.conf").read_text()
     assert (h / "root/etc/chrony/chrony.conf").read_text() == (REPO / "infra/onsite/chrony.conf").read_text()
@@ -148,28 +149,28 @@ def test_harden_ssh_password_off_only_when_a_key_is_deployed(h):
 # --- 20 / 21 : WireGuard -------------------------------------------------------------------------
 
 WG0 = f"""[Interface]
-Address = 10.99.0.6/24
+Address = 10.99.0.4/24
 ListenPort = 51820
 MTU = 1280
 PrivateKey = PRIVtestprivtestprivtestprivtestprivtest000=
 
 [Peer]
-# NODE3 cloud OVH : relais vers tous les autres noeuds (10.99.0.0/24)
-PublicKey = {N3}
+# OVH (node1) : relais vers tous les autres noeuds (10.99.0.0/24)
+PublicKey = {OVH}
 Endpoint = 51.210.105.102:51820
 AllowedIPs = 10.99.0.0/24
 PersistentKeepalive = 25
 """
 
 
-def test_wireguard_node_has_node3_as_its_only_peer(h):
+def test_wireguard_node_has_ovh_as_its_only_peer(h):
     rc, out = run(h, "20-wireguard-node.sh", WG_WAIT_SECONDS="0")
     assert rc == 0, out
     conf = h / "root/etc/wireguard/wg0.conf"
     assert WG0 in conf.read_text()
     assert conf.read_text().count("[Peer]") == 1
     assert conf.stat().st_mode & 0o777 == 0o600
-    assert "21-wireguard-node3.sh 10.99.0.6 PUBtestpubtestpubtestpubtestpubtestpub0000= alarm-3" in out
+    assert "21-wireguard-node1.sh 10.99.0.4 PUBtestpubtestpubtestpubtestpubtestpub0000= alarm-3" in out
     first = conf.read_text()
     rc, out = run(h, "20-wireguard-node.sh", WG_WAIT_SECONDS="0")  # idempotent : meme cle, pas de relance
     assert rc == 0 and conf.read_text() == first, out
@@ -179,7 +180,7 @@ def test_wireguard_node_has_node3_as_its_only_peer(h):
 
 def test_wireguard_node_refuses_to_overwrite_a_different_conf_without_force(h):
     conf = h / "root/etc/wireguard/wg0.conf"
-    write(conf, "[Interface]\nAddress = 10.99.0.6/24\n\n[Peer]\n# pair LAN direct\nEndpoint = 172.16.1.119:51820\n", 0o600)
+    write(conf, "[Interface]\nAddress = 10.99.0.4/24\n\n[Peer]\n# pair LAN direct\nEndpoint = 172.16.1.119:51820\n", 0o600)
     rc, out = run(h, "20-wireguard-node.sh", WG_WAIT_SECONDS="0")
     assert rc == 1 and "--force" in out, out
     assert "pair LAN direct" in conf.read_text()
@@ -189,7 +190,7 @@ def test_wireguard_node_refuses_to_overwrite_a_different_conf_without_force(h):
     assert any("pair LAN direct" in b.read_text() for b in conf.parent.glob("wg0.conf.bak-*"))
 
 
-NODE3_CONF = """[Interface]
+OVH_CONF = """[Interface]
 Address = 10.99.0.1/24
 ListenPort = 51820
 PrivateKey = node3privnode3privnode3privnode3privnode3p=
@@ -197,47 +198,47 @@ PrivateKey = node3privnode3privnode3privnode3privnode3p=
 [Peer]
 # NODE4 alarm-1
 PublicKey = alarm1pubalarm1pubalarm1pubalarm1pubalarm1p=
-AllowedIPs = 10.99.0.4/32
+AllowedIPs = 10.99.0.2/32
 """
 
 
-def test_node3_declares_the_new_peer_once_without_endpoint(h):
+def test_ovh_declares_the_new_peer_once_without_endpoint(h):
     conf = h / "root/etc/wireguard/wg0.conf"
-    write(conf, NODE3_CONF, 0o600)
+    write(conf, OVH_CONF, 0o600)
     write(h / "root/proc/sys/net/ipv4/ip_forward", "1\n")
     for _ in range(2):
-        rc, out = run(h, "21-wireguard-node3.sh", "10.99.0.6", NEWKEY, "alarm-3")
+        rc, out = run(h, "21-wireguard-node1.sh", "10.99.0.4", NEWKEY, "alarm-3")
         assert rc == 0, out
     text = conf.read_text()
-    assert text.startswith(NODE3_CONF)
-    assert text.count(f"PublicKey = {NEWKEY}\nAllowedIPs = 10.99.0.6/32\n") == 1
+    assert text.startswith(OVH_CONF)
+    assert text.count(f"PublicKey = {NEWKEY}\nAllowedIPs = 10.99.0.4/32\n") == 1
     assert "Endpoint" not in text  # derriere NAT : appris par PersistentKeepalive
-    assert f"wg set wg0 peer {NEWKEY} allowed-ips 10.99.0.6/32" in calls(h)
+    assert f"wg set wg0 peer {NEWKEY} allowed-ips 10.99.0.4/32" in calls(h)
 
 
 @pytest.mark.parametrize("args,rc_expected", [
-    (["10.99.0.4", NEWKEY], 1),           # IP deja portee par une autre cle (remplacement : retirer l'ancien pair)
-    (["10.99.0.6", "pas-une-cle"], 2),
+    (["10.99.0.2", NEWKEY], 1),           # IP deja portee par une autre cle (remplacement : retirer l'ancien pair)
+    (["10.99.0.4", "pas-une-cle"], 2),
     (["10.99.1.6", NEWKEY], 2),
-    (["10.99.0.1", NEWKEY], 2),           # NODE3 lui-meme
-    (["10.99.0.6"], 2),
+    (["10.99.0.1", NEWKEY], 2),           # OVH lui-meme
+    (["10.99.0.4"], 2),
 ])
-def test_node3_refuses_bad_or_conflicting_peers(h, args, rc_expected):
+def test_ovh_refuses_bad_or_conflicting_peers(h, args, rc_expected):
     conf = h / "root/etc/wireguard/wg0.conf"
-    write(conf, NODE3_CONF, 0o600)
-    rc, out = run(h, "21-wireguard-node3.sh", *args)
+    write(conf, OVH_CONF, 0o600)
+    rc, out = run(h, "21-wireguard-node1.sh", *args)
     assert rc == rc_expected, out
-    assert conf.read_text() == NODE3_CONF
+    assert conf.read_text() == OVH_CONF
     assert not [c for c in calls(h) if c.startswith("wg set")]
 
 
-def test_node3_script_refuses_to_run_elsewhere(h):
-    write(h / "root/etc/wireguard/wg0.conf", "[Interface]\nAddress = 10.99.0.6/24\n", 0o600)
-    rc, out = run(h, "21-wireguard-node3.sh", "10.99.0.7", NEWKEY)
-    assert rc == 1 and "NODE3" in out, out
+def test_ovh_script_refuses_to_run_elsewhere(h):
+    write(h / "root/etc/wireguard/wg0.conf", "[Interface]\nAddress = 10.99.0.4/24\n", 0o600)
+    rc, out = run(h, "21-wireguard-node1.sh", "10.99.0.5", NEWKEY)
+    assert rc == 1 and "OVH" in out, out
 
 
-# --- 30-secrets (poste operateur) : flux NODE3 -> machine, rien sur le poste ni a l'ecran ------------
+# --- 30-secrets (poste operateur) : flux OVH -> machine, rien sur le poste ni a l'ecran ------------
 
 SSH = r'''#!/usr/bin/env bash
 # Faux ssh : execute la commande distante dans $H/hosts/<cible> (/opt/alarm et ~ y sont redirigés).
@@ -253,14 +254,14 @@ SECRETS = "SECRET_KEY=s3cr3t-jwt-valeur\nGATEWAY_KEY=gw-k3y-valeur\nSMTP_USER=al
 @pytest.fixture
 def ops(h):
     write(h / "bin/ssh", SSH, 0o755)
-    n3 = h / "hosts/alarm@node3"
+    n3 = h / "hosts/alarm@node1"
     write(n3 / "opt/alarm/.env.prod.secrets", SECRETS, 0o600)
     write(n3 / "opt/alarm/backend/firebase-service-account.json", '{"project_id": "alarme"}\n')
-    write(n3 / "home/.ssh/id_ed25519.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrchestrateur alarm@node3\n")
+    write(n3 / "home/.ssh/id_ed25519.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrchestrateur alarm@node1\n")
     node = h / "hosts/alarm@172.16.1.120"
     (node / "opt/alarm/backend").mkdir(parents=True)
     (node / "home").mkdir()
-    (h / "hosts/alarm@10.99.0.6").symlink_to(node)  # meme machine, vue de NODE3 par le VPN
+    (h / "hosts/alarm@10.99.0.4").symlink_to(node)  # meme machine, vue d'OVH par le VPN
     # hostname distant : chaque faux hote repond son nom
     write(h / "bin/hostname", '#!/usr/bin/env bash\ncase "$HOME" in *172.16.1.120*) echo alarm-3 ;; '
                               '*) cat "$H/hostname" ;; esac\n', 0o755)
@@ -268,10 +269,10 @@ def ops(h):
 
 
 def run_ops(h):
-    return run(h, "30-secrets.sh", "alarm@172.16.1.120", NODE3_SSH="ssh alarm@node3")
+    return run(h, "30-secrets.sh", "alarm@172.16.1.120", OVH_SSH="ssh alarm@node1")
 
 
-def test_secrets_are_streamed_from_node3_and_never_printed(ops):
+def test_secrets_are_streamed_from_ovh_and_never_printed(ops):
     for _ in range(2):  # idempotent
         rc, out = run_ops(ops)
         assert rc == 0, out
@@ -284,11 +285,11 @@ def test_secrets_are_streamed_from_node3_and_never_printed(ops):
     for secret in ("s3cr3t-jwt-valeur", "gw-k3y-valeur"):
         assert secret not in out
     assert not (ops / "operator").exists()  # rien d'ecrit sur le poste
-    assert "alarm@10.99.0.6" in (ops / "ssh.log").read_text()  # NODE3 joint la machine par cle (CD)
+    assert "alarm@10.99.0.4" in (ops / "ssh.log").read_text()  # OVH joint la machine par cle (CD)
 
 
-def test_secrets_empty_on_node3_never_overwrite_the_node(ops):
-    (ops / "hosts/alarm@node3/opt/alarm/.env.prod.secrets").unlink()
+def test_secrets_empty_on_ovh_never_overwrite_the_node(ops):
+    (ops / "hosts/alarm@node1/opt/alarm/.env.prod.secrets").unlink()
     node_secrets = ops / "hosts/alarm@172.16.1.120/opt/alarm/.env.prod.secrets"
     write(node_secrets, "SECRET_KEY=ancienne\n", 0o600)
     rc, out = run_ops(ops)
@@ -310,12 +311,12 @@ def test_secrets_needs_a_target(h):
 
 # --- 40-join : entree dans le cluster (non votant) -------------------------------------------------
 
-CLUSTER = '{"members": [{"name": "node3", "role": "leader", "state": "running"}, ' \
-          '{"name": "node6", "role": "replica", "state": "%s", "lag": 0}]}'
+CLUSTER = '{"members": [{"name": "node1", "role": "leader", "state": "running"}, ' \
+          '{"name": "node4", "role": "replica", "state": "%s", "lag": 0}]}'
 
 
 def join_ready(h, state="streaming"):
-    write(h / "repo/.env.prod.node6", "NODE_NAME=node6\n")
+    write(h / "repo/.env.prod.node4", "NODE_NAME=node4\n")
     write(h / "repo/.env.prod.secrets", "SECRET_KEY=x\n", 0o600)
     write(h / "out/curl", CLUSTER % state)
 
@@ -326,15 +327,15 @@ def test_join_starts_the_node_and_waits_for_streaming(h):
     assert rc == 0, out
     c = calls(h)
     assert c.index("systemctl start alarm-cd-pull.service alarm-host-sync.service") \
-        < c.index("runuser -u alarm -- ./scripts/start-prod-node.sh --pull 6")
-    assert "node6 : streaming" in out
+        < c.index("runuser -u alarm -- ./scripts/start-prod-node.sh --pull 4")
+    assert "node4 : streaming" in out
 
 
 @pytest.mark.parametrize("broken", ["env", "secrets_mode", "never_streaming"])
 def test_join_stops_on_missing_prerequisites_or_no_streaming(h, broken):
     join_ready(h, state="running" if broken == "never_streaming" else "streaming")
     if broken == "env":
-        (h / "repo/.env.prod.node6").unlink()
+        (h / "repo/.env.prod.node4").unlink()
     if broken == "secrets_mode":
         (h / "repo/.env.prod.secrets").chmod(0o644)
     rc, out = run(h, "40-join.sh", JOIN_POLL_SECONDS="0", JOIN_TRIES="2")

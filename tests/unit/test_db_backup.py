@@ -1,8 +1,11 @@
-"""INV-191 : sauvegarde logique quotidienne de alarm_db sur NODE3, copie sur alarm-1, test de restauration mensuel.
+"""INV-191 : sauvegarde logique quotidienne de alarm_db sur OVH (node1), copie sur alarm-1, test de restauration mensuel.
 
 Jusqu'au 2026-11-09 la base n'avait aucune sauvegarde (seulement la replication Patroni). Le vrai script tourne
 contre de faux `docker` / `curl` / `ssh` et un faux mailer (PATH) : faux Patroni (GET :8008/cluster de
 Patroni 4.1.5), faux pg_dump / pg_restore / psql dans les conteneurs, alarm-1 = un dossier local.
+
+Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N ; OVH = node1 (local), alarm-1 = node2 (copie,
+10.99.0.2), onsite-1/2 = node6/node7, alarm-2..4 = node3..node5.
 """
 import fcntl
 import json
@@ -20,7 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "alarm-db-backup.sh"
-IP = {1: "10.99.0.2", 2: "10.99.0.3", 3: "10.99.0.1", 4: "10.99.0.4", 5: "10.99.0.5", 6: "10.99.0.6", 7: "10.99.0.7"}
+IP = {n: f"10.99.0.{n}" for n in range(1, 8)}  # INV-204
 PASSWORD = "mot-de-passe-de-test-ne-doit-pas-sortir"
 DUMP = "PGDMP sauvegarde de test\n"  # une archive pg_dump -Fc commence par « PGDMP »
 NAME_RE = r"alarm_db-(\d{8}T\d{6}Z)-node\d\.dump"
@@ -65,7 +68,7 @@ cat "$H/cluster.json"
 # alarm-1 = un dossier local : la commande « distante » est executee ici.
 SSH = r'''#!/usr/bin/env bash
 echo "$*" >> "$H/ssh.log"
-[ -f "$H/ssh_down" ] && { echo "ssh: connect to host 10.99.0.4 port 22: Connection timed out" >&2; exit 255; }
+[ -f "$H/ssh_down" ] && { echo "ssh: connect to host 10.99.0.2 port 22: Connection timed out" >&2; exit 255; }
 # disque plein sur alarm-1 : SSH repond, l'ecriture echoue
 [[ -f "$H/disk_full" && "${@: -1}" == *"cat >"* ]] && { echo "cat: write error: No space left on device" >&2; exit 1; }
 # liste illisible sur alarm-1 ; coupure pendant la copie d'une sauvegarde precise
@@ -76,13 +79,18 @@ exec bash -c "${@: -1}"
 MAILER = '#!/usr/bin/env bash\n{ echo "SUJET $1"; cat; } >> "$H/mail"\n'
 
 
+# (noeud, lag) dans l'ordre physique d'avant la renumerotation : onsite-1 (node6) leader, puis onsite-2, OVH,
+# alarm-1 a alarm-4 ; lag croissant comme avant (10 x rang).
+MEMBERS = ((6, 0), (7, 20), (1, 30), (2, 40), (3, 50), (4, 60), (5, 70))
+
+
 def cluster(**over):
-    """GET :8008/cluster : node1 leader (timeline 290), node2..node7 replicas streaming, lag 10 x N."""
+    """GET :8008/cluster : node6 leader (timeline 290), les 6 autres replicas streaming, lag de MEMBERS."""
     members = []
-    for n in range(1, 8):
+    for n, lag in MEMBERS:
         m = {"name": f"node{n}", "role": "replica", "state": "streaming", "api_url": f"http://{IP[n]}:8008/patroni",
-             "host": IP[n], "port": 5432, "timeline": 290, "lag": 10 * n}
-        if n == 1:
+             "host": IP[n], "port": 5432, "timeline": 290, "lag": lag}
+        if n == 6:
             m.update(role="leader", state="running")
             del m["lag"]
         m.update(over.get(f"node{n}", {}))
@@ -128,7 +136,7 @@ def read(h, name):
     return f.read_text() if f.exists() else ""
 
 
-def stamp(days_ago, node="node3"):
+def stamp(days_ago, node="node1"):
     ts = datetime.now(timezone.utc) - timedelta(days=days_ago)
     return f"alarm_db-{ts:%Y%m%dT%H%M%SZ}-{node}.dump"
 
@@ -142,54 +150,54 @@ def test_dump_from_healthy_local_replica_verified_then_renamed_private(h):
     assert rc == 0, err
     [name] = dumps(h / "backup")
     m = re.fullmatch(NAME_RE, name)
-    assert m and name.endswith("-node3.dump"), name
+    assert m and name.endswith("-node1.dump"), name
     taken = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
     assert abs((datetime.now(timezone.utc) - taken).total_seconds()) < 120  # horodatage UTC
     assert (h / "backup" / name).read_text() == DUMP
     assert mode(h / "backup" / name) == 0o600
     assert leftovers(h / "backup") == []
-    assert read(h, "curl.log").split()[0] == "http://10.99.0.1:8008/cluster"  # vue lue sur NODE3 d'abord
-    assert read(h, "dumped_from").split() == ["127.0.0.1"]  # node3 lu dans son propre conteneur
+    assert read(h, "curl.log").split()[0] == "http://10.99.0.1:8008/cluster"  # vue lue sur OVH (node1) d'abord
+    assert read(h, "dumped_from").split() == ["127.0.0.1"]  # node1 lu dans son propre conteneur
     docker = read(h, "docker.log")
-    assert re.search(r"^exec -e PGPASSWORD .*node3-patroni-1 pg_dump .*-Fc", docker, re.M), docker
-    assert re.search(r"^exec -i node3-patroni-1 pg_restore --list", docker, re.M), docker
+    assert re.search(r"^exec -e PGPASSWORD .*node1-patroni-1 pg_dump .*-Fc", docker, re.M), docker
+    assert re.search(r"^exec -i node1-patroni-1 pg_restore --list", docker, re.M), docker
     assert PASSWORD not in docker + read(h, "ssh.log") + err
-    assert "Source : replica node3" in err
+    assert "Source : replica node1" in err
     assert read(h, "mail") == ""
 
 
-@pytest.mark.parametrize("node3", [{"state": "stopped"}, {"state": "running"}, {"timeline": 289, "lag": 0}],
+@pytest.mark.parametrize("node1", [{"state": "stopped"}, {"state": "running"}, {"timeline": 289, "lag": 0}],
                          ids=["arrete", "bloque", "ancienne_timeline"])
-def test_node3_not_healthy_takes_the_healthy_replica_with_the_smallest_lag(h, node3):
-    # node2 : le plus petit lag, mais sur une ancienne timeline -> jamais choisi
-    (h / "cluster.json").write_text(cluster(node3=node3, node2={"timeline": 289, "lag": 0}, node6={"lag": 5}))
+def test_node1_not_healthy_takes_the_healthy_replica_with_the_smallest_lag(h, node1):
+    # node7 : le plus petit lag, mais sur une ancienne timeline -> jamais choisi
+    (h / "cluster.json").write_text(cluster(node1=node1, node7={"timeline": 289, "lag": 0}, node4={"lag": 5}))
     rc, err = run(h)
     assert rc == 0, err
-    assert read(h, "dumped_from").split() == ["10.99.0.6"]
-    assert [n[-10:] for n in dumps(h / "backup")] == ["node6.dump"]
-    assert "Source : replica node6" in err
+    assert read(h, "dumped_from").split() == ["10.99.0.4"]
+    assert [n[-10:] for n in dumps(h / "backup")] == ["node4.dump"]
+    assert "Source : replica node4" in err
 
 
 def test_leader_when_no_replica_is_healthy(h):
     (h / "cluster.json").write_text(cluster(
-        node2={"state": "stopped"}, node3={"state": "running"}, node4={"state": "starting"},
-        node5={"timeline": 289}, node6={"timeline": 288}, node7={"state": "crashed"}))
+        node7={"state": "stopped"}, node1={"state": "running"}, node2={"state": "starting"},
+        node3={"timeline": 289}, node4={"timeline": 288}, node5={"state": "crashed"}))
     rc, err = run(h)
     assert rc == 0, err
-    assert read(h, "dumped_from").split() == ["10.99.0.2"]
-    assert [n[-10:] for n in dumps(h / "backup")] == ["node1.dump"]
-    assert "Source : leader node1 (aucun replica sain)" in err
+    assert read(h, "dumped_from").split() == ["10.99.0.6"]
+    assert [n[-10:] for n in dumps(h / "backup")] == ["node6.dump"]
+    assert "Source : leader node6 (aucun replica sain)" in err
 
 
 def test_leader_when_the_replica_dump_fails(h):
     (h / "dump_fail").write_text("127.0.0.1\n")
     rc, err = run(h)
     assert rc == 0, err
-    assert read(h, "dumped_from").split() == ["127.0.0.1", "10.99.0.2"]
+    assert read(h, "dumped_from").split() == ["127.0.0.1", "10.99.0.6"]
     [name] = dumps(h / "backup")
-    assert name.endswith("-node1.dump") and (h / "backup" / name).read_text() == DUMP
+    assert name.endswith("-node6.dump") and (h / "backup" / name).read_text() == DUMP
     assert leftovers(h / "backup") == []
-    assert "Source : leader node1" in err
+    assert "Source : leader node6" in err
     assert read(h, "mail") == ""
 
 
@@ -200,7 +208,7 @@ def test_unverified_dump_is_never_kept_and_alerts(h, case):
     if case == "archive_illisible":
         (h / "dump_content").write_text("pas une archive pg_dump\n")
     else:  # sortie partielle qui commence bien par PGDMP, mais pg_dump sort en erreur
-        (h / "dump_fail").write_text("127.0.0.1\n10.99.0.2\n")
+        (h / "dump_fail").write_text("127.0.0.1\n10.99.0.6\n")
     rc, err = run(h)
     assert rc == 1, err
     assert dumps(h / "backup") == [old]
@@ -209,7 +217,7 @@ def test_unverified_dump_is_never_kept_and_alerts(h, case):
     assert "SUJET [ALARME-MURGAT] Sauvegarde" in read(h, "mail")
 
 
-def test_retention_14_days_on_node3_and_on_alarm1(h):
+def test_retention_14_days_on_ovh_and_on_alarm1(h):
     old = {age: stamp(age) for age in (1, 2, 13, 15, 20, 40)}
     for d in ("backup", "alarm1"):
         for name in old.values():
@@ -243,7 +251,7 @@ def test_copy_to_alarm1_over_wireguard_ssh(h):
     assert mode(h / "alarm1" / name) == 0o600
     assert leftovers(h / "alarm1") == []
     ssh = read(h, "ssh.log")
-    assert "alarm@10.99.0.4" in ssh and "BatchMode=yes" in ssh and "ConnectTimeout=10" in ssh, ssh
+    assert "alarm@10.99.0.2" in ssh and "BatchMode=yes" in ssh and "ConnectTimeout=10" in ssh, ssh
 
 
 @pytest.mark.parametrize("failure", ["ssh_down", "disk_full"])
@@ -363,7 +371,7 @@ def test_nothing_to_dump_alerts(h, case):
     if case == "vue_illisible":
         (h / "api_down").write_text(" ".join(IP.values()))
     if case == "sans_leader":  # leader perdu : plus personne ne diffuse
-        (h / "cluster.json").write_text(cluster(node1={"role": "replica", "state": "stopped"},
+        (h / "cluster.json").write_text(cluster(node6={"role": "replica", "state": "stopped"},
                                                 **{f"node{n}": {"state": "running"} for n in range(2, 8)}))
     rc, err = run(h, password=None if case == "sans_mot_de_passe" else PASSWORD)
     assert rc == 1, err

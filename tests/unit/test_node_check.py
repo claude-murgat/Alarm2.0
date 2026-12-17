@@ -5,6 +5,8 @@ redemarrait pas seule (Boot List Option Legacy). Le vrai script tourne contre un
 (ALARM_ROOT) et de fausses commandes (PATH), avec le vrai infra/onsite/standard.env.
 INV-188 : configuration dynamique Patroni (faux curl) sans archive_timeout inutile.
 INV-199 : wg1 vers la facade publique (VPS 51.77.222.190), sans regle ufw en entree.
+Renumerotation du 2026-12-18 (INV-204) : alarm-1..4 = node2..node5 / 10.99.0.2..5, pair WireGuard OVH (node1),
+cle STD_OVH_PUBKEY, controle wg0_ovh.
 """
 import json
 import os
@@ -21,7 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "alarm-node-check.sh"
 STANDARD = REPO / "infra" / "onsite" / "standard.env"
-N3 = "GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw="
+OVH = "GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw="  # cle WireGuard d'OVH (node1), infra/onsite/peers.md
 FACADE = "EO723NGhs9D1ZR7xPTVNUl+ZLAYYKxoQPNmXzuOWdz8="  # VPS facade (infra/onsite/peers.md)
 SECUREBOOT = "sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 KEY = "cle-passerelle-de-test-ne-doit-pas-sortir"
@@ -70,7 +72,7 @@ def write(p, content):
     (p.write_bytes if isinstance(content, bytes) else p.write_text)(content)
 
 
-def handshake(age, key=N3):
+def handshake(age, key=OVH):
     return f"OtherPeerKeyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\t0\n{key}\t{int(time.time()) - age}\n"
 
 
@@ -102,7 +104,7 @@ def h(tmp_path):
     for f, v in (("hostname", "alarm-3\n"), ("efibootmgr", EFI_OK), ("dpkg_audit", ""), ("ufw", UFW_OK),
                  ("chronyc", "Reference ID    : 4D4D4D4D (ntp)\nStratum         : 3\nLeap status     : Normal\n"),
                  ("watchdog", "30s\n"), ("wg", handshake(30)), ("patroni_config", patroni_config()),
-                 ("ip_wg0", "5: wg0    inet 10.99.0.6/24 scope global wg0\\       valid_lft forever\n"),
+                 ("ip_wg0", "5: wg0    inet 10.99.0.4/24 scope global wg0\\       valid_lft forever\n"),
                  # INV-199 : alarm-3 = 10.200.0.9 sur la facade
                  ("ip_wg1", "6: wg1    inet 10.200.0.9/24 scope global wg1\\       valid_lft forever\n"),
                  ("wg1", handshake(30, FACADE)),
@@ -125,7 +127,7 @@ def checks(lines, status):
 
 FAMILIES = {"modele", "bios", "demarrage", "entrees_legacy", "secure_boot", "premier_demarrage", "os",
             "dpkg_audit", "dns_secours", "ufw", "chrony", "watchdog", "journald", "modemmanager", "docker",
-            "wg0", "wg0_node3", "wg1", "wg1_facade", "wg1_ufw", "passerelle_cle", "passerelle_site", "passerelle_contact_sec", "patroni_archive"}
+            "wg0", "wg0_ovh", "wg1", "wg1_facade", "wg1_ufw", "passerelle_cle", "passerelle_site", "passerelle_contact_sec", "patroni_archive"}
 
 
 def test_conforming_machine_is_all_ok_and_never_prints_the_gateway_key(h):
@@ -172,10 +174,11 @@ DEVIATIONS = {
     "journald": (lambda h: (h / "root/var/log/journal").rmdir(), ["journald"]),
     "modemmanager": (lambda h: write(h / "enabled/ModemManager", "enabled\n"), ["modemmanager"]),
     "docker": (lambda h: write(h / "active/docker", "inactive\n"), ["docker"]),
-    "wg0_adresse": (lambda h: write(h / "ip_wg0", "5: wg0    inet 10.99.0.4/24 scope global wg0\n"), ["wg0"]),
-    "wg0_vieille_poignee": (lambda h: write(h / "wg", handshake(900)), ["wg0_node3"]),
-    "wg0_jamais": (lambda h: write(h / "wg", f"{N3}\t0\n"), ["wg0_node3"]),
-    "wg0_absent": (lambda h: (write(h / "ip_wg0", ""), write(h / "wg_down", "")), ["wg0", "wg0_node3"]),
+    # adresse d'avant la renumerotation du 2026-12-18 (alarm-3 = .6) : KO
+    "wg0_adresse": (lambda h: write(h / "ip_wg0", "5: wg0    inet 10.99.0.6/24 scope global wg0\n"), ["wg0"]),
+    "wg0_vieille_poignee": (lambda h: write(h / "wg", handshake(900)), ["wg0_ovh"]),
+    "wg0_jamais": (lambda h: write(h / "wg", f"{OVH}\t0\n"), ["wg0_ovh"]),
+    "wg0_absent": (lambda h: (write(h / "ip_wg0", ""), write(h / "wg_down", "")), ["wg0", "wg0_ovh"]),
     # INV-199 : facade publique (wg1) ; .6 = onsite-2, pas alarm-3
     "wg1_adresse": (lambda h: write(h / "ip_wg1", "6: wg1    inet 10.200.0.6/24 scope global wg1\n"), ["wg1"]),
     "wg1_vieille_poignee": (lambda h: write(h / "wg1", handshake(900, FACADE)), ["wg1_facade"]),
@@ -215,7 +218,7 @@ def test_each_deviation_is_reported_ko_on_its_check_only(h, name):
 
 
 def test_machine_outside_the_plan_is_not_checked(h):
-    """onsite-1/onsite-2 (autre materiel, en retrait) et NODE3 : hors standard, pas de faux KO quotidiens."""
+    """onsite-1/onsite-2 (autre materiel, en retrait) et OVH : hors standard, pas de faux KO quotidiens."""
     (h / "hostname").write_text("onsite-1\n")
     (h / "root/sys/class/dmi/id/product_name").write_text("NC03U\n")
     rc, lines, out = run(h)
@@ -255,7 +258,7 @@ def test_patroni_config_is_read_from_the_local_member_on_its_wireguard_address(h
     """INV-188 : le port 8008 est lie a ADVERTISE_HOST (IP WireGuard du plan), pas a 127.0.0.1."""
     run(h)
     args = (h / "curl_args").read_text()
-    assert "http://10.99.0.6:8008/config" in args
+    assert "http://10.99.0.4:8008/config" in args
     assert re.search(r"(--max-time|-m) ?\d", args), args  # Patroni muet : le controle ne bloque pas
 
 
@@ -281,9 +284,9 @@ def test_archive_timeout_zero_or_real_archiving_is_ok(h, params):
 
 
 def alarm1(h):
-    """alarm-1 (node4, Beaufort) : la machine qui recoit de NODE3 la copie des sauvegardes de la base (INV-191)."""
+    """alarm-1 (node2, Beaufort) : la machine qui recoit d'OVH la copie des sauvegardes de la base (INV-191)."""
     (h / "hostname").write_text("alarm-1\n")
-    write(h / "ip_wg0", "5: wg0    inet 10.99.0.4/24 scope global wg0\n")
+    write(h / "ip_wg0", "5: wg0    inet 10.99.0.2/24 scope global wg0\n")
     write(h / "ip_wg1", "6: wg1    inet 10.200.0.7/24 scope global wg1\n")
     write(h / "root/etc/alarm-gateway.env", f"DRY_CONTACT_SOURCE=host\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=beaufort\n")
     d = h / "root/var/lib/alarm/db-backup"
@@ -299,12 +302,12 @@ def received(d, name, hours_ago):
 
 @pytest.mark.parametrize("copies,status", [
     ({"alarm_db-20261109T031502Z-node3.dump": 3, "alarm_db-20261107T030940Z-node3.dump": 51}, "OK"),
-    # NODE3 n'a rien envoye la nuit derniere ; une copie en cours (temporaire) ne compte pas
+    # OVH n'a rien envoye la nuit derniere ; une copie en cours (temporaire) ne compte pas
     ({"alarm_db-20261108T032211Z-node3.dump": 27, ".alarm_db-20261109T031502Z-node3.dump.tmp": 0}, "KO"),
     ({}, "KO"),
 ], ids=["recente", "plus_de_26h", "aucune"])
 def test_db_backup_copy_on_alarm1_received_less_than_26_hours_ago(h, copies, status):
-    """INV-191 : temoin independant de NODE3 (arrete, timer desactive : aucun email)."""
+    """INV-191 : temoin independant d'OVH (arrete, timer desactive : aucun email)."""
     d = alarm1(h)
     for name, hours in copies.items():
         received(d, name, hours)
@@ -368,3 +371,13 @@ def test_wg_facade_setup_uses_the_standard_vps_key_and_opens_nothing_in_ufw():
     assert std_var("STD_FACADE_PUBKEY") == FACADE
     assert f'OVH_PUBKEY="{FACADE}"' in setup
     assert not re.search(r"^[^#\n]*\bufw\b[^#\n]*\ballow\b", setup, re.M), "regle ufw posee par wg-facade-setup.sh"
+
+
+def test_standard_plan_node_n_is_wireguard_10_99_0_n():
+    """INV-204 (renumerotation du 2026-12-18) : alarm-1..4 = node2..node5 / 10.99.0.2..5, sites inchanges ; copie
+    des sauvegardes sur alarm-1 (node2) ; seul pair WireGuard : OVH (node1)."""
+    assert std_var("STD_PLAN").split() == ["alarm-1=node2:10.99.0.2:beaufort", "alarm-2=node3:10.99.0.3:beaufort",
+                                           "alarm-3=node4:10.99.0.4:izeron", "alarm-4=node5:10.99.0.5:izeron"]
+    assert std_var("STD_DB_BACKUP_COPY_NODE") == "node2"
+    assert (std_var("STD_OVH_PUBKEY"), std_var("STD_OVH_ENDPOINT")) == (OVH, "51.210.105.102:51820")
+    assert "NODE3" not in STANDARD.read_text()
