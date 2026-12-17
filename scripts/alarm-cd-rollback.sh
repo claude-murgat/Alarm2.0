@@ -62,15 +62,15 @@ if [[ -z "$GATEWAY_KEY" ]]; then
   exit 1
 fi
 
-# UP_SERVICES : vide pour les voteurs 3, 5, 7 (etcd compris, INV-090) ; Patroni +
-# backend seuls pour les non votants 4 et 6 (--no-deps : jamais de conteneur etcd).
+# UP_SERVICES : vide pour les voteurs 3, 6, 7 (etcd compris, INV-090) ; Patroni +
+# backend seuls pour les non votants 4 et 5 (--no-deps : jamais de conteneur etcd).
 # onsite-1/onsite-2 (1 et 2) : retires le jour du demenagement, refuses.
 UP_SERVICES=""
 case "$NODE" in
   3) WG_IP="10.99.0.1"; NODE_NAME="node3" ;;
   4) WG_IP="10.99.0.4"; NODE_NAME="node4"; UP_SERVICES=" --no-deps patroni backend" ;;
-  5) WG_IP="10.99.0.5"; NODE_NAME="node5" ;;
-  6) WG_IP="10.99.0.6"; NODE_NAME="node6"; UP_SERVICES=" --no-deps patroni backend" ;;
+  5) WG_IP="10.99.0.5"; NODE_NAME="node5"; UP_SERVICES=" --no-deps patroni backend" ;;
+  6) WG_IP="10.99.0.6"; NODE_NAME="node6" ;;
   7) WG_IP="10.99.0.7"; NODE_NAME="node7" ;;
 esac
 

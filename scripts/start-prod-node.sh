@@ -5,12 +5,12 @@
 #   (onsite-1/onsite-2, noeuds 1 et 2 : retires le jour du demenagement, INV-090)
 #   sur NODE3 cloud (10.99.0.1) : ./scripts/start-prod-node.sh 3
 #   sur alarm-1 (10.99.0.4)     : ./scripts/start-prod-node.sh 4   (non votant)
-#   sur alarm-2 (10.99.0.5)     : ./scripts/start-prod-node.sh 5   (voteur, Izeron)
-#   sur alarm-3 (10.99.0.6)     : ./scripts/start-prod-node.sh 6   (non votant, Beaufort)
+#   sur alarm-2 (10.99.0.5)     : ./scripts/start-prod-node.sh 5   (non votant)
+#   sur alarm-3 (10.99.0.6)     : ./scripts/start-prod-node.sh 6   (voteur, Izeron)
 #   sur alarm-4 (10.99.0.7)     : ./scripts/start-prod-node.sh 7   (voteur, Izeron)
 #
-# Voteurs etcd (INV-090, disposition du 2026-12-15) : 3, 5, 7 -> etcd + Patroni + backend.
-# Nœuds 4 et 6 NON VOTANTS (Beaufort) : Patroni + backend seulement, AUCUN conteneur etcd local
+# Voteurs etcd (INV-090) : 3, 6, 7 -> etcd + Patroni + backend.
+# Nœuds 4 et 5 NON VOTANTS : Patroni + backend seulement, AUCUN conteneur etcd local
 # (`up --no-deps patroni backend`). Ils utilisent les 3 etcd voteurs via WG, cf ETCD_HOSTS.
 #
 # Pourquoi ce wrapper :
@@ -43,8 +43,8 @@ for arg in "$@"; do
     *)
       echo "Argument inconnu : $arg"
       echo "Usage : $0 [--pull|--build] <3|4|5|6|7>"
-      echo "  3 = NODE3 cloud (10.99.0.1), 5 = alarm-2 (10.99.0.5), 7 = alarm-4 (10.99.0.7) : voteurs etcd"
-      echo "  4 = alarm-1 (10.99.0.4), 6 = alarm-3 (10.99.0.6) : non votants, sans etcd local"
+      echo "  3 = NODE3 cloud (10.99.0.1), 6 = alarm-3 (10.99.0.6), 7 = alarm-4 (10.99.0.7) : voteurs etcd"
+      echo "  4 = alarm-1 (10.99.0.4), 5 = alarm-2 (10.99.0.5) : non votants, sans etcd local"
       echo "  (1 et 2 = onsite-1/onsite-2 : retires le jour du demenagement)"
       echo "  --pull  : pull l'image depuis GHCR (PROD V1+, cf docs/CD_DESIGN.md §3)"
       echo "  --build : build l'image localement (defaut, retro-compat avant CD V1)"
@@ -61,11 +61,11 @@ fi
 ENV_FILE=".env.prod.node${NODE}"
 PROJECT="node${NODE}"
 
-# Voteurs 3, 5, 7 : tous les services (etcd inclus), commande inchangee (tableaux vides).
-# Non votants 4 et 6 : Patroni + backend seuls, --no-deps -> jamais de conteneur etcd.
+# Voteurs 3, 6, 7 : tous les services (etcd inclus), commande inchangee (tableaux vides).
+# Non votants 4 et 5 : Patroni + backend seuls, --no-deps -> jamais de conteneur etcd.
 SERVICES=()
 NO_DEPS=()
-if [[ "$NODE" =~ ^[46]$ ]]; then
+if [[ "$NODE" =~ ^[45]$ ]]; then
   SERVICES=(patroni backend)
   NO_DEPS=(--no-deps)
 fi
