@@ -62,6 +62,8 @@ def _load():
 
 mg = _load()
 HostDryContact = mg.HostDryContactMonitorThread  # la vraie classe (la fixture la remplace)
+ModemDryContact = mg.DryContactMonitorThread  # idem (INV-202)
+REPORT = mg._report_dry_contact_state  # le vrai rapport (la fixture r4 le remplace)
 
 SIMCOM_AT = types.SimpleNamespace(device="/dev/ttyUSB2", vid=0x1E0E, location="1-3:1.2")
 
@@ -536,3 +538,52 @@ def test_install_sh_gateway_urls_are_the_5_nodes_and_retired_slots_stay_empty():
     urls = dict(line.split()[1:3] for line in install if line.startswith("add_env NODE"))
     assert urls == {"NODE1_URL": "http://10.99.0.1:8000", "NODE2_URL": '""', "NODE3_URL": '""',
                     **{f"NODE{n}_URL": f"http://10.99.0.{n}:8000" for n in range(4, 8)}}
+
+
+# --- INV-202 : cadence du contact sec reglee depuis le web, transmise par la reponse de report-state ---
+
+# Le serveur donne 1 s pour 3 rapports, puis plus rien d'utilisable : la passerelle revient a son repli
+# (DRY_CONTACT_POLL_SECONDS, 3 s ici pour le distinguer du defaut de 5 s).
+FALLBACKS = {"injoignable": None, "serveur-pas-a-jour": {"alarm_active": False, "dissensus": False},
+             "0.5": {"dry_contact_poll_seconds": 0.5}, "6": {"dry_contact_poll_seconds": 6},
+             "abc": {"dry_contact_poll_seconds": "abc"}}
+
+
+def _backend(fallback, posts, now):
+    """Faux backend : 1 s aux 3 premiers report-state, puis `fallback`."""
+    def post(path, json_data=None):
+        assert path == "/internal/alarms/report-state"
+        posts.append((now(), json_data["state"]))
+        return {"alarm_active": False, "dissensus": False, "dry_contact_poll_seconds": 1.0} \
+            if len(posts) <= 3 else fallback
+    return post
+
+
+@pytest.mark.parametrize("fallback", FALLBACKS.values(), ids=FALLBACKS.keys())
+def test_arduino_poll_follows_the_server_then_falls_back_to_env(r4, monkeypatch, fallback):
+    posts = []
+    monkeypatch.setattr(mg, "_report_dry_contact_state", REPORT)
+    monkeypatch.setattr(mg, "_post_to_backend", _backend(fallback, posts, lambda: r4.t[0]))
+    r4.line, r4.limit = "DC:0", 1016
+    t = HostDryContact(port="", baud=115200, gateway_id="alarm-1", normal_value=0,
+                       poll_seconds=3, liveness_seconds=5)
+    t._resolve_port = lambda: "/dev/ttyACM0"
+    with pytest.raises(_Stop):
+        t.run()
+    times = [at for at, _ in posts]
+    assert [b - a for a, b in zip(times, times[1:])] == [1, 1, 1, 3, 3, 3, 3], posts
+    assert {state for _, state in posts} == {"closed"}
+
+
+@pytest.mark.parametrize("fallback", FALLBACKS.values(), ids=FALLBACKS.keys())
+def test_modem_poll_follows_the_server_then_falls_back_to_env(gw, monkeypatch, fallback):
+    posts = []
+    monkeypatch.setattr(mg, "_post_to_backend", _backend(fallback, posts, lambda: len(gw.sleeps)))
+    monkeypatch.setattr(mg, "send_at_command", lambda ser, cmd, timeout=2.0: (
+        "+CGGETV: 43,1\r\nOK\r\n" if cmd.startswith("AT+CGGETV") else "OK\r\n"))
+    gw.sleep_limit = 6
+    t = ModemDryContact(_Ser(), gateway_id="onsite-2", gpio_pin=43, normal_value=1, poll_seconds=3)
+    with pytest.raises(_Stop):
+        t.run()
+    assert gw.sleeps == [1, 1, 1, 3, 3, 3]
+    assert {state for _, state in posts} == {"closed"}

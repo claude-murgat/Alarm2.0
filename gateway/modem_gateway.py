@@ -42,6 +42,7 @@ from config import PRIMARY_PROBE_TIMEOUT_SECONDS  # INV-174
 from locks import at_lock  # RLock reentrant partage du port AT (cf locks.py)
 from dry_contact import parse_dc_line, raw_to_state, decide_report  # logique pure (cf dry_contact.py)
 from dry_contact import FLASH_RETRY_SECONDS, R4_DFU_USB_ID, armed_state, flash_due  # INV-198
+from dry_contact import next_poll_seconds  # INV-202
 from gsm7 import to_gsm7  # INV-124 : texte du SMS en alphabet GSM (logique pure, cf gsm7.py)
 from modem_health import (  # logique pure (cf modem_health.py)
     MAX_AT_FAILURES, MODEM_REBOOT_WAIT_S, at_failures_after, backends_down, call_was_dialed,
@@ -699,10 +700,10 @@ class HealthMonitorThread(threading.Thread):
 
 # ── Dry Contact Monitor Threads (INV-120) ────────────────────────────────────
 
-def _report_dry_contact_state(gateway_id: str, state: str):
+def _report_dry_contact_state(gateway_id: str, state: str) -> dict | None:
     """POST /internal/alarms/report-state {gateway_id, state}. Erreurs HTTP
     swallowed — le prochain poll retransmet (idempotent côté backend).
-    Partagé par les moniteurs modem et hôte."""
+    Partagé par les moniteurs modem et hôte. Rend la réponse (cadence du poll, INV-202), None en erreur."""
     body = {"gateway_id": gateway_id, "state": state, "site": REPORT_SITE}  # INV-155
     try:
         result = _post_to_backend("/internal/alarms/report-state", json_data=body)
@@ -712,8 +713,10 @@ def _report_dry_contact_state(gateway_id: str, state: str):
             )
         else:
             logger.debug(f"DryContact report-state : state={state} → {result}")
+        return result
     except Exception as e:
         logger.error(f"DryContact report-state erreur : {e}")
+        return None
 
 
 class DryContactMonitorThread(threading.Thread):
@@ -745,7 +748,7 @@ class DryContactMonitorThread(threading.Thread):
         self.gateway_id = gateway_id
         self.gpio_pin = gpio_pin
         self.normal_value = normal_value
-        self.poll_interval = max(0.5, poll_seconds)
+        self.poll_interval = self.env_poll = max(0.5, poll_seconds)  # INV-202 : env = repli
         self.running = True
         self._last_logged_state: str | None = None  # juste pour log info sur changement
 
@@ -821,7 +824,8 @@ class DryContactMonitorThread(threading.Thread):
         return None
 
     def _report_state(self, state: str):
-        _report_dry_contact_state(self.gateway_id, state)
+        # INV-202 : le serveur donne la cadence du poll suivant (reglee depuis le web)
+        self.poll_interval = next_poll_seconds(_report_dry_contact_state(self.gateway_id, state), self.env_poll)
 
 
 # INV-198 : programmation de l'Arduino par son bootloader DFU avec le dfu-util d'ARDUINO (0.11-arduino5, pose par
@@ -915,7 +919,7 @@ class HostDryContactMonitorThread(threading.Thread):
         self.baud = baud
         self.gateway_id = gateway_id
         self.normal_value = normal_value
-        self.poll_interval = max(0.5, poll_seconds)
+        self.poll_interval = self.env_poll = max(0.5, poll_seconds)  # INV-202 : env = repli
         self.liveness = max(2.0, liveness_seconds)
         self.running = True
         self._last_logged_state: str | None = None
@@ -997,7 +1001,7 @@ class HostDryContactMonitorThread(threading.Thread):
                         )
                         silent_warned = True
                         self._last_logged_state = None  # recovery sera reloguee
-                    _report_dry_contact_state(self.gateway_id, "no_sensor")
+                    self._report("no_sensor")
                     if flash_due(usb_id, latest_raw is not None, now - opened, self._last_flash, now):
                         flash = True  # INV-198 : UNO R4 muet depuis l'ouverture du port
                         break
@@ -1013,7 +1017,7 @@ class HostDryContactMonitorThread(threading.Thread):
                                        f"contact lu ouvert, jamais vu fermé — rapporte no_sensor (INV-198)")
                         unarmed_warned = True
                         self._last_logged_state = None
-                    _report_dry_contact_state(self.gateway_id, "no_sensor")
+                    self._report("no_sensor")
                     continue
 
                 if state != self._last_logged_state:
@@ -1027,9 +1031,13 @@ class HostDryContactMonitorThread(threading.Thread):
                             f"{self._last_logged_state} → {state} (raw={latest_raw})"
                         )
                     self._last_logged_state = state
-                _report_dry_contact_state(self.gateway_id, state)
+                self._report(state)
         if flash:  # port ferme d'abord
             self._flash(port, serial_no)
+
+    def _report(self, state: str):
+        # INV-202 : le serveur donne la cadence du poll suivant (reglee depuis le web)
+        self.poll_interval = next_poll_seconds(_report_dry_contact_state(self.gateway_id, state), self.env_poll)
 
     def _arm(self, serial_no: str):
         """INV-198 : contact lu ferme une fois -> l'Arduino alarmera sur contact ouvert, y compris apres relance."""
@@ -1122,7 +1130,7 @@ def main():
         ).start()
         logger.info(
             f"Contact sec active (source=host) : gateway_id={GATEWAY_ID}, "
-            f"port={DRY_CONTACT_HOST_PORT or 'auto'}, poll={DRY_CONTACT_POLL_SECONDS:.1f}s, "
+            f"port={DRY_CONTACT_HOST_PORT or 'auto'}, poll={DRY_CONTACT_POLL_SECONDS:.1f}s (repli, INV-202), "
             f"normal_value={DRY_CONTACT_NORMAL_VALUE}"
         )
 
@@ -1182,7 +1190,7 @@ def main():
         )
         logger.info(
             f"Contact sec active (source=modem) : gateway_id={GATEWAY_ID}, "
-            f"GPIO pin{DRY_CONTACT_GPIO_PIN}, poll={DRY_CONTACT_POLL_SECONDS:.1f}s, "
+            f"GPIO pin{DRY_CONTACT_GPIO_PIN}, poll={DRY_CONTACT_POLL_SECONDS:.1f}s (repli, INV-202), "
             f"normal_value={DRY_CONTACT_NORMAL_VALUE}"
         )
 
