@@ -276,7 +276,7 @@ L'orchestration tourne **depuis NODE3 cloud** (`alarm-cd-orchestrator.service` q
 
 **Incident** : node4/node5 (site Beaufort, non votants) hors ligne ~2 jours. Le préflight SSH de l'orchestrateur faisait `exit 1` sur 10.99.0.4 : **aucun** nœud de prod mis à jour pendant 2 jours (4 versions promues jamais déployées), plus 1 h de cooldown à chaque tour. Exigence du propriétaire : « On doit pouvoir déployer sur les deux sites indépendamment sans être bloqué ».
 
-Sites : node1 + node2 = Izeron, node3 = OVH, node4 + node5 + node6 = Beaufort (node6 depuis le 2026-12-15), node7 = Izeron (2026-11-05, physiquement à Beaufort jusqu'au déménagement). Votants etcd : node1, node2, node3.
+Sites : node1 + node2 = Izeron, node3 = OVH, node4 + node5 = Beaufort, node6 + node7 = Izeron (2026-11-05, physiquement à Beaufort jusqu'au déménagement). Votants etcd : node1, node2, node3.
 
 - **État par nœud** : `/var/lib/alarm/cd/node<N>.digest` = digest déployé avec succès sur node N (écrit après son canary OK). Chaque tick, un nœud déjà au digest courant est sauté. Les 5 à jour → no-op silencieux.
 - **Nœud injoignable** (SSH, mêmes options qu'avant) → `WARN node<N> (site) injoignable : reporté au prochain passage`, la chaîne **continue** avec les suivants.

@@ -116,7 +116,7 @@ def test_node6_node7_not_yet_installed_do_not_block_the_others(cd):
     assert deployed == [3, 5, 4, 2, 1]
     assert outcome(cd) == "partial"
     assert "node7 (Izeron) injoignable : reporte au prochain passage" in err
-    assert "node6 (Beaufort) injoignable : reporte au prochain passage" in err
+    assert "node6 (Izeron) injoignable : reporte au prochain passage" in err
 
     rc, deployed, err = run(cd)  # installes : deployes au tick suivant, les autres sautes
     assert (rc, deployed) == (0, [7, 6]), err
