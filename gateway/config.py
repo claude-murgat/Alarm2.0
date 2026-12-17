@@ -6,8 +6,9 @@ Creer /etc/alarm-gateway.env avec ces variables pour la production.
 import os
 import socket
 
-# URLs des noeuds backend (cluster Patroni). NODE4 a NODE7 (non votants) optionnels :
-# vides par defaut, ignores dans ALL_NODE_URLS (dev/CI inchanges).
+# URLs des noeuds backend (cluster Patroni). En prod (/etc/alarm-gateway.env), NODEk_URL = http://10.99.0.k:8000
+# = nodek (INV-204 : 1 = OVH, 2..5 = alarm-1..4, 6/7 = onsite-1/2). NODE4 a NODE7 optionnels : vides par defaut,
+# ignores dans ALL_NODE_URLS (dev/CI inchanges : localhost:8000-8002).
 NODE1_URL = os.getenv("NODE1_URL", "http://localhost:8000")
 NODE2_URL = os.getenv("NODE2_URL", "http://localhost:8001")
 NODE3_URL = os.getenv("NODE3_URL", "http://localhost:8002")
@@ -17,7 +18,8 @@ NODE6_URL = os.getenv("NODE6_URL", "")
 NODE7_URL = os.getenv("NODE7_URL", "")
 ALL_NODE_URLS = [u for u in (NODE1_URL, NODE2_URL, NODE3_URL, NODE4_URL, NODE5_URL, NODE6_URL, NODE7_URL) if u]
 
-# Legacy aliases (pour sms_gateway_legacy.py)
+# Legacy aliases (sms_gateway.py et health_monitor.py, pas modem_gateway.py en service). En prod, VPS2_URL = NODE2_URL
+# = alarm-1 depuis la renumerotation du 2026-12-18 (onsite-1 avant).
 VPS1_URL = NODE1_URL
 VPS2_URL = NODE2_URL
 

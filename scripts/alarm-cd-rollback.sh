@@ -21,6 +21,7 @@ set -euo pipefail
 NODE=""
 SSH_USER="${SSH_USER:-alarm}"
 REMOTE_REPO="${REMOTE_REPO:-/opt/alarm}"
+ALARM_DIR="${ALARM_DIR:-/opt/alarm}"  # depot local (OVH) : .env.prod.nodeN, role etcd du noeud (INV-204)
 API_BASE_DEFAULT="http://10.99.0.1:8000"
 API_BASE="${API_BASE:-}"
 REGISTRY="${REGISTRY:-ghcr.io/claude-murgat}"
@@ -62,18 +63,15 @@ if [[ -z "$GATEWAY_KEY" ]]; then
   exit 1
 fi
 
-# UP_SERVICES : vide pour les votants 1-3 (commande compose inchangee) ; Patroni +
-# backend seuls pour les non votants 4 a 7 (--no-deps : jamais de conteneur etcd).
+# INV-204 : noeud N = WireGuard 10.99.0.N. UP_SERVICES : vide pour un votant (nodeN dans ETCD_INITIAL_CLUSTER
+# de son .env.prod.nodeN : commande compose inchangee) ; Patroni + backend seuls sinon (--no-deps : jamais
+# de conteneur etcd ; fichier illisible -> non votant, etcd jamais touche).
+WG_IP="10.99.0.$NODE"
+NODE_NAME="node$NODE"
 UP_SERVICES=""
-case "$NODE" in
-  1) WG_IP="10.99.0.2"; NODE_NAME="node1" ;;
-  2) WG_IP="10.99.0.3"; NODE_NAME="node2" ;;
-  3) WG_IP="10.99.0.1"; NODE_NAME="node3" ;;
-  4) WG_IP="10.99.0.4"; NODE_NAME="node4"; UP_SERVICES=" --no-deps patroni backend" ;;
-  5) WG_IP="10.99.0.5"; NODE_NAME="node5"; UP_SERVICES=" --no-deps patroni backend" ;;
-  6) WG_IP="10.99.0.6"; NODE_NAME="node6"; UP_SERVICES=" --no-deps patroni backend" ;;
-  7) WG_IP="10.99.0.7"; NODE_NAME="node7"; UP_SERVICES=" --no-deps patroni backend" ;;
-esac
+if ! grep -qE "^ETCD_INITIAL_CLUSTER=(.*,)?${NODE_NAME}=" "$ALARM_DIR/.env.prod.$NODE_NAME" 2>/dev/null; then
+  UP_SERVICES=" --no-deps patroni backend"
+fi
 
 log() { echo "[rollback-$NODE_NAME] $*" >&2; }
 
@@ -157,7 +155,7 @@ ssh_target "docker tag ${REGISTRY}/${IMAGE}:stable-prev ${REGISTRY}/${IMAGE}:sta
 # docker compose up -d (sans pull, sans build) re-cree les containers avec
 # l'image actuelle (qui est maintenant :stable-prev re-taggee :stable).
 # INV-180 : charger .env.prod.secrets avant (comme start-prod-node.sh), sinon
-# compose refuse de demarrer ("SECRET_KEY missing", constat NODE3 2026-10-30).
+# compose refuse de demarrer ("SECRET_KEY missing", constat sur OVH 2026-10-30).
 # Pas start-prod-node.sh ici : sans --pull il rebuild, avec --pull il ecrase le re-tag.
 log "docker compose up -d${UP_SERVICES} (sans pull, sans build)..."
 ssh_target "cd $REMOTE_REPO && set -a && . ./.env.prod.secrets && set +a && docker compose --env-file .env.prod.node${NODE} -p node${NODE} up -d${UP_SERVICES}"

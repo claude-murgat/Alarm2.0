@@ -23,19 +23,20 @@ pour alarm-3 et alarm-4 (2026-11-05), rendus réutilisables :
 | 3 | `00-base.sh` | machine | root | paquets de base, Docker CE (dépôt officiel), journaux Docker bornés |
 | 4 | `10-harden.sh` | machine | root | ModemManager masqué, ufw (LAN actuel), fail2ban, mises à jour de sécurité, chrony, journal persistant, sysctl, watchdog, SMART, `alarm-cd-pull` |
 | 5 | `infra/onsite/install.sh` | machine | root | passerelle, pile modem, DNS de secours, timers (`alarm-host-sync`, `alarm-node-check`…) |
-| 6 | `20-wireguard-node.sh` | machine | root | clé WireGuard, `wg0` à l'IP du plan, NODE3 seul pair ; affiche la commande de l'étape 7 |
-| 7 | `21-wireguard-node3.sh <10.99.0.X> <clé> <nom>` | **NODE3** | root | déclare le pair (relayé, sans `Endpoint`) ; puis relancer l'étape 6 : « OK poignée de main » |
+| 6 | `20-wireguard-node.sh` | machine | root | clé WireGuard, `wg0` à l'IP du plan (nœud N = `10.99.0.N`), OVH (node1) seul pair ; affiche la commande de l'étape 7 |
+| 7 | `21-wireguard-node1.sh <10.99.0.X> <clé> <nom>` | **OVH** | root | déclare le pair (relayé, sans `Endpoint`) ; puis relancer l'étape 6 : « OK poignée de main » |
 | 7bis | `scripts/wg-facade-setup.sh <10.200.0.X/24>` | machine, puis **VPS façade** | root | `wg1` vers la façade publique (INV-199), adresse de `STD_FACADE_PLAN`, sans règle ufw ; affiche la clé à déclarer sur le VPS : pair + `BalancerMember` ([`infra/facade/README.md`](../../infra/facade/README.md) « Ajouter un nœud ») |
-| 8 | `30-secrets.sh alarm@<IP>` | **poste** | opérateur | `.env.prod.secrets` + clé Firebase en flux NODE3 → machine, clé SSH de l'orchestrateur CD, empreintes comparées |
+| 8 | `30-secrets.sh alarm@<IP>` | **poste** | opérateur | `.env.prod.secrets` + clé Firebase en flux OVH → machine, clé SSH de l'orchestrateur CD, empreintes comparées |
 | 9 | `40-join.sh` | machine | root | `start-prod-node.sh --pull N`, attente `streaming` |
 | 10 | `50-gateway.sh` | machine | root | `GATEWAY_KEY`, `GATEWAY_SITE` du plan, `DRY_CONTACT_SOURCE=host` |
 | 11 | `10-harden.sh --ssh` | machine | root | coupe le mot de passe SSH (clé obligatoire) |
 | 12 | `sudo alarm-node-check` | machine | root | **que des OK** (INV-186) ; sinon corriger avant de déclarer la machine en service |
 
 Lancement type sur la machine : `sudo bash /opt/alarm/scripts/provision/00-base.sh` (depuis le poste :
-`ssh -t alarm@<IP> sudo bash /opt/alarm/scripts/provision/00-base.sh`). Sur NODE3 :
-`ssh -t -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 sudo bash /opt/alarm/scripts/provision/21-wireguard-node3.sh …`.
-`30-secrets.sh` joint NODE3 par `NODE3_SSH` (défaut : `ssh -p 50922 -i ~/.ssh/alarm_node3 … alarm@51.210.105.102`).
+`ssh -t alarm@<IP> sudo bash /opt/alarm/scripts/provision/00-base.sh`). Sur OVH (node1) :
+`ssh -t -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 sudo bash /opt/alarm/scripts/provision/21-wireguard-node1.sh …`
+(la clé du poste garde son nom `alarm_node3`, d'avant la renumérotation du 2026-12-18).
+`30-secrets.sh` joint OVH par `OVH_SSH` (défaut : `ssh -p 50922 -i ~/.ssh/alarm_node3 … alarm@51.210.105.102`).
 
 ## Maintenance (hors ordre)
 

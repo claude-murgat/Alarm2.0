@@ -7,6 +7,27 @@
 > `tests/INVARIANTS.md`, `android/INVARIANTS.md`.
 >
 > **Successeur** : Phase 4 CD V2 (auto-fix prod par bot IA après ≥10 PRs propres). Hors scope ici.
+>
+> **Renumérotation du 2026-12-18** : nœud N = WireGuard `10.99.0.N` (nom Patroni/etcd, projet compose
+> `-p nodeN`, `.env.prod.nodeN`). Les machines, leurs IP LAN, leurs adresses façade `wg1` et leurs clés
+> WireGuard ne changent pas.
+>
+> | Nœud | WireGuard | Machine | Lieu | etcd | Avant le 2026-12-18 |
+> |---|---|---|---|---|---|
+> | node1 | `10.99.0.1` | OVH (`51.210.105.102`) | OVH | voteur | node3 (« NODE3 »), `.1` |
+> | node2 | `10.99.0.2` | alarm-1 | Beaufort | non votant | node4, `.4` |
+> | node3 | `10.99.0.3` | alarm-2 | Beaufort | non votant | node5, `.5` |
+> | node4 | `10.99.0.4` | alarm-3 | Izeron (à Beaufort jusqu'au déménagement) | non votant | node6, `.6` |
+> | node5 | `10.99.0.5` | alarm-4 | Izeron (idem) | non votant | node7, `.7` |
+> | node6 | `10.99.0.6` | onsite-1 | Izeron, « Legacy » | voteur | node1, `.2` |
+> | node7 | `10.99.0.7` | onsite-2 | Izeron, « Legacy » | voteur | node2, `.3` |
+>
+> Le rôle de voteur ne se déduit plus du numéro : nœud N est voteur si et seulement si son
+> `.env.prod.nodeN` cite `nodeN=` dans `ETCD_INITIAL_CLUSTER` (seule source, lue par `start-prod-node.sh`,
+> `alarm-cd-orchestrate.sh`, `alarm-cd-canary.sh` et `alarm-cd-rollback.sh`). La machine OVH n'est plus
+> appelée « NODE3 » : « OVH (node1) ». Les passages datés d'avant le 2026-12-18 (incidents, historique)
+> gardent l'ancienne numérotation.
+> Le design V1 (§0 à §3, §7, §11, mai 2026, 3 nœuds) garde aussi la numérotation de l'époque.
 
 ---
 
@@ -19,7 +40,7 @@
                      │
            ┌─────────┼──────────┐
            │         │          │
-       NODE3 cloud   NAT site (31.204.85.180)
+       OVH cloud     NAT site (31.204.85.180)
        OVH OPNsense   │          │
        (10.99.0.1)    │          │
                   ┌───┴────┐ ┌───┴────┐
@@ -28,7 +49,7 @@
                   │i5 8 Go  │ │Cel 4 Go │
                   └─────────┘ └─────────┘
                   Mesh Wireguard 10.99.0.0/24 (3-way OK)
-                  RTT LAN < 1 ms, vers NODE3 16.6 ms
+                  RTT LAN < 1 ms, vers OVH 16.6 ms
 ```
 
 Chaque nœud lance la **même stack** : etcd + patroni + backend FastAPI (+ mailhog désactivé en prod).
@@ -57,7 +78,7 @@ Sélection en lecture de `tests/INVARIANTS.md` + `android/INVARIANTS.md` qui con
 
 - Reboot OS coordonné (déjà documenté §19 du provisioning, à instrumenter en parallèle).
 - Migration de schéma DB (Alembic ou autre) — sera traitée séparément ; le CD V1 suppose des images backwards-compatibles sur le schéma.
-  - **Conséquence pratique (2026-10-22, INV-151)** : une colonne ajoutée à une table existante **et lue par le code** se livre en **deux déploiements** : d'abord la migration seule (l'ancien code ignore la colonne), puis le code qui la lit. En un seul déploiement, le premier nœud du canary (node3, replica) lirait une colonne que le leader n'a pas encore créée (migration jouée au boot du leader, base en lecture seule sur replica) → 500 sur toutes les requêtes de la table jusqu'à la mise à jour du leader.
+  - **Conséquence pratique (2026-10-22, INV-151)** : une colonne ajoutée à une table existante **et lue par le code** se livre en **deux déploiements** : d'abord la migration seule (l'ancien code ignore la colonne), puis le code qui la lit. En un seul déploiement, le premier nœud du canary (OVH, alors node3, replica) lirait une colonne que le leader n'a pas encore créée (migration jouée au boot du leader, base en lecture seule sur replica) → 500 sur toutes les requêtes de la table jusqu'à la mise à jour du leader.
   - **Les migrations se jouent au boot ET à chaque promotion leader (INV-152, 2026-10-22)**. Avant, seulement au boot : le canary relançant aussi Patroni, le leader change pendant le déploiement et chaque backend démarre en replica → la migration de #253 n'a été jouée par **aucun** nœud. Vérifier la présence d'une nouvelle colonne en prod avant de livrer le code qui la lit.
 - Déploiement de l'app Android (release Play Store reste manuel, hors topologie cluster).
 - Auto-fix prod par bot IA (Phase 4).
@@ -70,7 +91,7 @@ Sélection en lecture de `tests/INVARIANTS.md` + `android/INVARIANTS.md` qui con
 | **Build** | GHCR (`ghcr.io/claude-murgat/alarm-{backend,patroni}`), images x86_64, tag `:sha-<short>` à chaque push master |
 | **Promotion** | Manuelle V1, `workflow_dispatch` avec input `sha`, prérequis : tier 1+2+3 verts + tier 1.5 mutation 100% + ≥ 24 h depuis le merge |
 | **Pull** | Systemd timer **5 min** par nœud, comparaison digest distant `:stable`. Pull-only (le restart est une étape séparée et coordonnée) |
-| **Canary** | NODE3 → onsite-2 → onsite-1, soak **2 min** entre chaque (10 min jusqu'au 2026-10-20, réduit à la demande du propriétaire : ~10 min de déploiement au lieu de ~35) + healthcheck `/health` + replication lag `< 100 ms` + pas de churn leader Patroni |
+| **Canary** | OVH (node1) → alarm-4 → alarm-3 → alarm-2 → alarm-1 → onsite-2 → onsite-1 (§4, 7 nœuds ; 3 en V1), soak **2 min** entre chaque (10 min jusqu'au 2026-10-20, réduit à la demande du propriétaire : ~10 min de déploiement au lieu de ~35) + healthcheck `/health` + replication lag `< 100 ms` + pas de churn leader Patroni |
 | **Rollback** | Auto si `/health` 503 × 3 / 60 s OU restart-loop OU lag > 30 s. Garde **K=5** digests précédents par nœud, revert via `docker tag <prev-digest> alarm-backend:stable` puis `up -d` |
 | **Observabilité** | Table Postgres `deployment_events` (réplication native), email à `direction_technique@charlesmurgat.com` sur rollback ou promo `:stable`. Pas de Grafana V1 |
 | **Bot IA — mode normal** | Bot ne promeut pas `:stable`. Frontière de blast-radius pour les fix non-urgents |
@@ -101,7 +122,7 @@ Pas de build sur PR (les images preview ne servent pas à grand-chose tant qu'on
 ### Alternatives considérées
 
 - **Docker Hub** : limites de pull anonymous (100/6h par IP) gênent les nœuds derrière le NAT site. Compte authentifié possible mais ajoute un secret. **Rejeté**.
-- **Self-hosted registry sur NODE3 cloud OVH (75 Go libres)** : control total, latence faible pour onsite via WG, mais SPOF (NODE3 down = pas de pull → CD bloqué jusqu'à remise en route). À reconsidérer en V2 si on veut une indépendance vis-à-vis de GitHub. **Différé**.
+- **Self-hosted registry sur OVH (75 Go libres)** : control total, latence faible pour onsite via WG, mais SPOF (OVH down = pas de pull → CD bloqué jusqu'à remise en route). À reconsidérer en V2 si on veut une indépendance vis-à-vis de GitHub. **Différé**.
 - **Build local sur chaque nœud (statu quo)** : marche, mais (a) build sur Celeron 2c onsite-2 est lent, (b) 3 builds en série multiplient le risque qu'un échoue à mi-chemin et laisse le cluster désynchronisé. **Rejeté**.
 - **Tag `:latest`** : ambigu (pointe sur quoi ? `:stable` ? le dernier sha ?). **Rejeté** — ne pas le publier du tout pour forcer l'explicit.
 - **Tag `:semver`** : pas de release process formel pour l'instant, on push 5-10 commits par jour. **Différé** ; on pourra ajouter plus tard sans casser le `:sha-<short>`.
@@ -140,9 +161,9 @@ Pas de build sur PR (les images preview ne servent pas à grand-chose tant qu'on
 - il a **le même arbre** que la tête de cette PR (`<sha>^{tree}`, lu par l'API) — vrai pour nos squash/merge faits après `gh pr update-branch` ;
 - sur cette tête, les checks requis sont **tous** `completed/success` : `Tier 1 — Unit (logique pure)`, `Tier 1.5 — Mutation testing (logic pure, blocking)`, `Tier 2 — Integration (FastAPI TestClient + SQLite)`, `Tier 3 — E2E cluster (worker 1/2)` et `(worker 2/2)`, `Prod config check (INV-076 — /api/test/* disabled)` (noms des jobs de `pr.yml`, épinglés par le test).
 
-Le moindre doute (pas de PR, arbre différent, check absent, en échec ou en cours, API en erreur, révision de `:stable` illisible) → rien, la CI master promeut comme avant. **Jamais de retour arrière** (les deux déclencheurs) : un sha égal à la révision de `:stable` (label `org.opencontainers.image.revision`) ou ancêtre de celle-ci n'est pas (re)promu — sans cette garde, la CI master d'un commit précédent, finie après la promotion rapide du suivant, remettrait l'ancien code en `:stable`. Les autres vérifications du job `promote` (provenance, sha sur master, pas de revert, CD Build + CD Install Smoke verts, images présentes) restent identiques. Pourquoi : release 1.9.5, PR #321 (VERSION seul, CI verte sur sa tête, à jour de master) mergée à 14:37:03Z, CD Build fini à 14:37:32Z, puis ~35 min de CI master avant `:stable`, puis pull (5 min) et tick orchestrateur (15 min) : ~1 h avant que node3 annonce la version aux téléphones (INV-ANDROID-705).
+Le moindre doute (pas de PR, arbre différent, check absent, en échec ou en cours, API en erreur, révision de `:stable` illisible) → rien, la CI master promeut comme avant. **Jamais de retour arrière** (les deux déclencheurs) : un sha égal à la révision de `:stable` (label `org.opencontainers.image.revision`) ou ancêtre de celle-ci n'est pas (re)promu — sans cette garde, la CI master d'un commit précédent, finie après la promotion rapide du suivant, remettrait l'ancien code en `:stable`. Les autres vérifications du job `promote` (provenance, sha sur master, pas de revert, CD Build + CD Install Smoke verts, images présentes) restent identiques. Pourquoi : release 1.9.5, PR #321 (VERSION seul, CI verte sur sa tête, à jour de master) mergée à 14:37:03Z, CD Build fini à 14:37:32Z, puis ~35 min de CI master avant `:stable`, puis pull (5 min) et tick orchestrateur (15 min) : ~1 h avant qu'OVH annonce la version aux téléphones (INV-ANDROID-705).
 
-Si tous OK : re-tag :stable, POST `kind=manual_override` `actor=github-actions:auto-promote` dans `deployment_events` (si `vars.CD_API_BASE` configuré — V1 limitation : runner GH-hosted hors mesh WG, donc step skip aujourd'hui ; les events sont posés par les scripts canary depuis NODE3 ensuite).
+Si tous OK : re-tag :stable, POST `kind=manual_override` `actor=github-actions:auto-promote` dans `deployment_events` (si `vars.CD_API_BASE` configuré — V1 limitation : runner GH-hosted hors mesh WG, donc step skip aujourd'hui ; les events sont posés par les scripts canary depuis OVH ensuite).
 
 **Philosophie "tout ce qui a passé CI est safe"** : le canary auto + soak 10 min + rollback auto (cf §4-5) absorbent le résidual risk. Le gate manuel V1.0 avait du sens quand canary était lui-même manuel — depuis V1.5 (PR #126, orchestrateur auto 3→2→1), il devient friction inutile.
 
@@ -158,12 +179,12 @@ Si tous OK : re-tag :stable, POST `kind=manual_override` `actor=github-actions:a
 - **Cooldown 24h** : supprimé en V1.6. La fenêtre était censée laisser passer tier 4 nightly + observer une éventuelle régression — mais aucun observateur dédié n'existait, et le canary soak 10 min couvre déjà la régression rapide.
 - **Promo auto après tier 1-4 verts + N heures d'observation** : tier 4 nightly couvre le failback E2E spécifiquement, pas le runtime applicatif. Pas nécessaire en gate.
 - **Label PR `promote-stable`** : élégant mais couple la décision au moment du merge. Auto sur CI green = décision déléguée à la CI, plus simple.
-- **Staging env dédié** : NODE3 seul avant onsite. Hors scope V1, repris en Q2.2.
+- **Staging env dédié** : OVH seul avant onsite. Hors scope V1, repris en Q2.2.
 
 ### Questions ouvertes
 
 - **Q2.1** ~~Cooldown 24 h~~ — supprimé 2026-05-28 (cf alternatives).
-- **Q2.2** Staging env dédié (NODE3 seul pendant N heures avant onsite-1/2) — toujours valide. Discussion à rouvrir si une régression non détectée par CI atteint prod après V1.6.
+- **Q2.2** Staging env dédié (OVH seul pendant N heures avant onsite-1/2) — toujours valide. Discussion à rouvrir si une régression non détectée par CI atteint prod après V1.6.
 - **Q2.3** Smoke tests post-promo (créer une alarme test, l'acquitter, vérifier logs) — toujours valide, V2.
 
 ---
@@ -211,13 +232,13 @@ sudo systemctl daemon-reload && sudo systemctl enable --now alarm-gateway-sync.t
 
 **Pourquoi 5 min et pas 1 min** : 1 min augmente la charge GHCR API et n'apporte rien (la promo `:stable` est manuelle, pas une course de seconde). 5 min est une fenêtre acceptable entre promo et propagation. Si plus rapide est demandé, le workflow de promo peut **trigger** le pull via webhook (à instrumenter en V2).
 
-**Gardé à 5 min le 2026-11-09** (accélération promo + tick orchestrateur 2 min) : seul le pull de NODE3 est sur le chemin critique (les canaries font leur propre `--pull` sur la cible) ; il coûte en moyenne 2,5 min, au pire 5,5 min, et l'objectif ~10-15 min est tenu sans y toucher. Passer à 2 min ferait 7 nœuds × 3 `imagetools inspect` × 30/h = 630 requêtes/h vers GHCR au lieu de 252, pour 1,5 min de gain moyen, et le timer est posé à la main sur chacun des 7 nœuds (pas par `install.sh`).
+**Gardé à 5 min le 2026-11-09** (accélération promo + tick orchestrateur 2 min) : seul le pull d'OVH est sur le chemin critique (les canaries font leur propre `--pull` sur la cible) ; il coûte en moyenne 2,5 min, au pire 5,5 min, et l'objectif ~10-15 min est tenu sans y toucher. Passer à 2 min ferait 7 nœuds × 3 `imagetools inspect` × 30/h = 630 requêtes/h vers GHCR au lieu de 252, pour 1,5 min de gain moyen, et le timer est posé à la main sur chacun des 7 nœuds (pas par `install.sh`).
 
 ### Alternatives considérées
 
 - **Watchtower** : 3rd party qui pull + restart auto. Pas de canary order (tous les conteneurs du host updatent ensemble), pas de respect du quorum etcd, pas de logique d'auto-rollback compatible avec INV-091. **Rejeté** — incompatible avec un cluster Patroni.
 - **Polling toutes les 1 min** : voir au-dessus, charge sans bénéfice.
-- **Webhook GitHub → endpoint sur chaque nœud** : nécessite d'exposer un port internet sur chaque onsite (ou via WG depuis NODE3 cloud relais). Complexité réseau + secret à partager. **Différé V2**.
+- **Webhook GitHub → endpoint sur chaque nœud** : nécessite d'exposer un port internet sur chaque onsite (ou via WG depuis OVH relais). Complexité réseau + secret à partager. **Différé V2**.
 - **Pull bloquant (interactive)** : pas pertinent ici puisque ce n'est qu'un download, pas un restart.
 
 ### Questions ouvertes
@@ -232,20 +253,20 @@ sudo systemctl daemon-reload && sudo systemctl enable --now alarm-gateway-sync.t
 
 ### Recommandation
 
-**Ordre** : **NODE3 (cloud)** → **alarm-4 (node7)** → **alarm-3 (node6)** → **alarm-2 (node5)** → **alarm-1 (node4)** → **onsite-2** → **onsite-1** (`NODES_ORDER=(3 7 6 5 4 2 1)`, 7 nœuds depuis le 2026-11-05 ; 5 depuis le 2026-10-27).
+**Ordre** : **OVH (node1)** → **alarm-4 (node5)** → **alarm-3 (node4)** → **alarm-2 (node3)** → **alarm-1 (node2)** → **onsite-2 (node7)** → **onsite-1 (node6)** (`NODES_ORDER=(1 5 4 3 2 7 6)` depuis la renumérotation du 2026-12-18 ; même ordre de machines que `(3 7 6 5 4 2 1)` avant, 7 nœuds depuis le 2026-11-05 ; 5 depuis le 2026-10-27).
 
 Justification :
-- **NODE3 d'abord** : seul nœud hors-site, le moins critique pour les apps Android (qui ont 2 backends LAN restants en cas de souci). Si la nouvelle image plante, l'impact métier est minimal.
-- **node5 puis node4 ensuite** : nœuds **non votants** etcd (Patroni + backend, pas d'etcd local, cf `docs/REPLACE_ONSITE_NODE.md`). Un échec n'entame pas le quorum etcd. node5 passe avant node4 parce que node4 porte la passerelle beaufort. Pour 4/5, `start-prod-node.sh` et `alarm-cd-rollback.sh` ne relancent que `patroni` et `backend` (`--no-deps`).
-- **onsite-2 ensuite** : Celeron 2c / 4 Go RAM — le maillon faible. Si la nouvelle image consomme trop de mémoire ou de CPU, on le voit ici en premier (plus tôt qu'en dernier).
-- **onsite-1 en dernier** : i5 4c / 8 Go, machine la plus puissante. Probablement le primary Patroni le plus souvent (Patroni élit en fonction des LSN). Le mettre à jour en dernier minimise le nombre de bascules de leader pendant le déploiement.
+- **OVH (node1) d'abord** : seul nœud hors-site, le moins critique pour les apps Android (qui ont 2 backends LAN restants en cas de souci). Si la nouvelle image plante, l'impact métier est minimal.
+- **node5, node4, node3 puis node2 ensuite** (alarm-4, alarm-3, alarm-2, alarm-1) : nœuds **non votants** etcd (Patroni + backend, pas d'etcd local, cf `docs/REPLACE_ONSITE_NODE.md`). Un échec n'entame pas le quorum etcd. node3 passe avant node2 parce que node2 (alarm-1) porte la passerelle beaufort. Pour un non votant (`nodeN=` absent d'`ETCD_INITIAL_CLUSTER` de son `.env.prod.nodeN`), `start-prod-node.sh` et `alarm-cd-rollback.sh` ne relancent que `patroni` et `backend` (`--no-deps`).
+- **onsite-2 (node7) ensuite** : Celeron 2c / 4 Go RAM — le maillon faible. Si la nouvelle image consomme trop de mémoire ou de CPU, on le voit ici en premier (plus tôt qu'en dernier).
+- **onsite-1 (node6) en dernier** : i5 4c / 8 Go, machine la plus puissante. Probablement le primary Patroni le plus souvent (Patroni élit en fonction des LSN). Le mettre à jour en dernier minimise le nombre de bascules de leader pendant le déploiement.
 
 **Soak time** entre chaque étape : **10 min minimum**, prolongé tant que l'un des critères ci-dessous n'est pas vert :
 
 | Critère | Source | Seuil |
 |---|---|---|
 | `/health` 200 OK | backend `:8000/health` | 100 % sur 10 min consécutives, sample toutes les 30 s |
-| etcd peer health | `etcdctl --endpoints=10.99.0.{1,2,3}:2379 endpoint health` | les 3 endpoints `is healthy: true` |
+| etcd peer health | `etcdctl --endpoints=10.99.0.{1,6,7}:2379 endpoint health` | les 3 endpoints `is healthy: true` |
 | Patroni replication lag | `GET :8008/cluster` champ `lag` | < **100 ms** sur tous les replicas |
 | Pas de churn leader | `GET :8008/cluster` champ `Leader` | Leader inchangé pendant les 5 dernières min |
 | 5xx rate backend | comptage simple sur `nginx`/access log ou métrique custom | < 1 % sur 5 min |
@@ -253,22 +274,22 @@ Justification :
 
 **Promotion d'une étape à la suivante** :
 
-- **V1 conservatif** : la 1re promotion (NODE3 → onsite-2) est **manuelle** — l'opérateur regarde le rapport de soak puis lance la commande qui bascule le 2e nœud. Idem onsite-2 → onsite-1.
+- **V1 conservatif** : la 1re promotion (OVH → onsite-2) est **manuelle** — l'opérateur regarde le rapport de soak puis lance la commande qui bascule le 2e nœud. Idem onsite-2 → onsite-1.
 - **V1.5 (à activer après 5 déploiements clean)** : promotion **auto** après soak vert. Bouton « pause » disponible.
 
-L'orchestration tourne **depuis NODE3 cloud** (`alarm-cd-orchestrator.service` qui SSH par WG vers chaque nœud onsite pour déclencher `start-prod-node.sh` ; alternative : `systemctl --remote` via une socket Unix exposée — moins éprouvé).
+L'orchestration tourne **depuis OVH** (`alarm-cd-orchestrator.service` qui SSH par WG vers chaque nœud onsite pour déclencher `start-prod-node.sh` ; alternative : `systemctl --remote` via une socket Unix exposée — moins éprouvé).
 
 ### Alternatives considérées
 
-- **Ordre inverse (onsite-1 → onsite-2 → NODE3)** : la machine la plus puissante en premier semble logique, mais expose le maillon métier (LAN site, primary probable) en premier. Si la nouvelle image plante, panne immédiate côté apps Android. **Rejeté**.
+- **Ordre inverse (onsite-1 → onsite-2 → OVH)** : la machine la plus puissante en premier semble logique, mais expose le maillon métier (LAN site, primary probable) en premier. Si la nouvelle image plante, panne immédiate côté apps Android. **Rejeté**.
 - **Soak fixe 1 h** : trop long pour V1, ralentit chaque déploiement à 3 h. À reconsidérer si on découvre des bugs latents qui n'apparaissent qu'après 30 min de charge.
 - **Soak 5 min** : insuffisant pour observer la replication Patroni stabilisée et la consommation mémoire backend en régime établi.
 - **Promotion auto dès V1** : risqué — pas de baseline metrics, pas d'alerting hors email. Préférable de garder l'humain dans la 1re boucle pendant les 5 premiers déploiements.
 
 ### Questions ouvertes
 
-- **Q4.1** Si NODE3 est **actuellement primary Patroni** quand on commence le canary, faut-il forcer un `failover` Patroni vers onsite-1 ou onsite-2 **avant** de redémarrer NODE3, pour éviter une bascule pendant le restart ? `patronictl switchover --master node3 --candidate node1` est explicite et < 5 s. **Forte recommandation**. **Tranché le 2026-11-06 (Q4.1 et Q4.3, tout nœud leader) : oui, cf « Bascule planifiée du leader » ci-dessous (INV-187).**
-- **Q4.2** Le replication lag < 100 ms est-il atteignable de façon fiable depuis NODE3 cloud (RTT 16.6 ms vers onsite) ? À mesurer une fois le cluster up. Si non, relâcher à 1 s pour NODE3 spécifiquement.
+- **Q4.1** Si OVH est **actuellement primary Patroni** quand on commence le canary, faut-il forcer un `failover` Patroni vers onsite-1 ou onsite-2 **avant** de redémarrer OVH, pour éviter une bascule pendant le restart ? `patronictl switchover --master node3 --candidate node1` (numérotation de mai 2026) est explicite et < 5 s. **Forte recommandation**. **Tranché le 2026-11-06 (Q4.1 et Q4.3, tout nœud leader) : oui, cf « Bascule planifiée du leader » ci-dessous (INV-187).**
+- **Q4.2** Le replication lag < 100 ms est-il atteignable de façon fiable depuis OVH (RTT 16.6 ms vers onsite) ? À mesurer une fois le cluster up. Si non, relâcher à 1 s pour OVH spécifiquement.
 - **Q4.3** Si onsite-2 est **simultanément** le primary Patroni au moment où on veut l'updater (étape 2/3), même question — switchover préventif ? Ou bien on fait confiance à INV-091 (failover < 60 s tolérable) ?
 - **Q4.4** Comment gérer un déploiement qui touche **uniquement le backend** vs un qui touche **patroni** (Postgres) ? Le restart patroni nécessite un pg_basebackup au boot du replica (cf compose `start_period: 60s`). Le canary doit tolérer cette fenêtre. Proposition : critère soak `replication lag` reporté de 90 s pour les déploiements qui touchent l'image patroni.
 
@@ -276,16 +297,16 @@ L'orchestration tourne **depuis NODE3 cloud** (`alarm-cd-orchestrator.service` q
 
 **Incident** : node4/node5 (site Beaufort, non votants) hors ligne ~2 jours. Le préflight SSH de l'orchestrateur faisait `exit 1` sur 10.99.0.4 : **aucun** nœud de prod mis à jour pendant 2 jours (4 versions promues jamais déployées), plus 1 h de cooldown à chaque tour. Exigence du propriétaire : « On doit pouvoir déployer sur les deux sites indépendamment sans être bloqué ».
 
-Sites : node1 + node2 = Izeron, node3 = OVH, node4 + node5 = Beaufort, node6 + node7 = Izeron (2026-11-05, physiquement à Beaufort jusqu'au déménagement). Votants etcd : node1, node2, node3.
+Sites (depuis la renumérotation du 2026-12-18) : node1 = OVH, node2 + node3 = Beaufort (alarm-1/2), node4 + node5 = Izeron (alarm-3/4, physiquement à Beaufort jusqu'au déménagement), node6 + node7 = Izeron (onsite-1/2, « Legacy »). Votants etcd : node1, node6, node7. L'incident ci-dessus (node4/node5) est dans la numérotation d'avant (alarm-1/2).
 
 - **État par nœud** : `/var/lib/alarm/cd/node<N>.digest` = digest déployé avec succès sur node N (écrit après son canary OK). Chaque tick, un nœud déjà au digest courant est sauté. Les 5 à jour → no-op silencieux.
-- **Nœud injoignable** (SSH, mêmes options qu'avant) → `WARN node<N> (site) injoignable : reporté au prochain passage`, la chaîne **continue** avec les suivants.
-- **Nœud pas prêt** (canary `exit 3` : SSH coupé depuis le préflight, ou digest distant illisible depuis la cible, registre ou DNS injoignable ; rien n'est touché) → `WARN node<N> (site) pas prêt : reporté au prochain passage`, la chaîne **continue**, sans cooldown. Un votant reporté ainsi reporte les votants suivants (quorum). Cas du 2026-11-02 : alarm-1 en 4G de secours sans DNS bloquait Izeron 1 h à chaque passage.
-- **Quorum etcd** : un votant n'est redémarré que si **les 3 votants** répondent au préflight (redémarrer un votant pendant qu'un autre est absent perdrait le quorum, INV-090). Sinon aucun votant ce passage, mais les non votants 4 à 7 joignables sont déployés. Les votants sont le tableau `VOTERS=(1 2 3)` du script : le jour du déménagement, seuls `VOTERS` et `NODES_ORDER` changent (`docs/REPLACE_ONSITE_NODE.md`).
+- **Nœud injoignable** (SSH, mêmes options qu'avant) → `WARN node<N> injoignable : reporté au prochain passage`, la chaîne **continue** avec les suivants.
+- **Nœud pas prêt** (canary `exit 3` : SSH coupé depuis le préflight, ou digest distant illisible depuis la cible, registre ou DNS injoignable ; rien n'est touché) → `WARN node<N> pas prêt : reporté au prochain passage`, la chaîne **continue**, sans cooldown. Un votant reporté ainsi reporte les votants suivants (quorum). Cas du 2026-11-02 : alarm-1 en 4G de secours sans DNS bloquait Izeron 1 h à chaque passage.
+- **Quorum etcd** : un votant n'est redémarré que si **les 3 votants** répondent au préflight (redémarrer un votant pendant qu'un autre est absent perdrait le quorum, INV-090). Sinon aucun votant ce passage, mais les non votants (node2 à node5) joignables sont déployés. Les votants (`VOTERS`) sont lus au début du tick dans `${ALARM_DIR:-/opt/alarm}/.env.prod.nodeN` : nœud N votant si son `ETCD_INITIAL_CLUSTER` cite `nodeN=` (aucun votant lu → exit `1`, rien n'est déployé). Le jour du déménagement, seuls les `.env.prod.nodeN` et `NODES_ORDER` changent (`docs/REPLACE_ONSITE_NODE.md`). IP de la cible : toujours `10.99.0.N`.
 - **Canary en échec** (health KO → rollback, ou tout exit ≠ 0 du canary) → halt, `failure`, cooldown 1 h, comme avant : une image cassée ne se propage pas.
 - **`orchestrate.state`** : `<digest>\t<outcome>\t<ts>`, outcome = `success` (7 nœuds à jour) | `partial` (nœuds en attente) | `failure`. `partial` **n'a pas de cooldown** : le tick suivant (2 min, 15 min avant le 2026-11-09) reprend aussitôt les seuls nœuds en attente. Un nœud qui revient reçoit le digest **courant** (rattrapage), même s'il n'a pas changé depuis.
 - **Codes de sortie** : `0` rien à faire / cooldown / `success` / `partial` ; `1` erreur de config (`GATEWAY_KEY`, canary introuvable) ; `2` canary en échec.
-- **Tick 2 min** (2026-11-09, 15 min avant ; gigue 30 s au lieu de 2 min) : `OnUnitActiveSec=2min`. Un tick sans travail (7 nœuds au digest du cache NODE3) ne lit que ce cache et les `node<N>.digest` : **ni verrou, ni SSH, ni sonde `/health`, aucun log**. Le verrou partagé avec `alarm-chaos.sh` (INV-178) et la découverte du leader Patroni ne viennent qu'ensuite, quand il y a un passage à lancer. Avant, la découverte (7 `curl /health` + une ligne de log) tournait à chaque tick, avant même le verrou.
+- **Tick 2 min** (2026-11-09, 15 min avant ; gigue 30 s au lieu de 2 min) : `OnUnitActiveSec=2min`. Un tick sans travail (7 nœuds au digest du cache OVH) ne lit que ce cache et les `node<N>.digest` : **ni verrou, ni SSH, ni sonde `/health`, aucun log**. Le verrou partagé avec `alarm-chaos.sh` (INV-178) et la découverte du leader Patroni ne viennent qu'ensuite, quand il y a un passage à lancer. Avant, la découverte (7 `curl /health` + une ligne de log) tournait à chaque tick, avant même le verrou.
 - **Forcer le redéploiement d'un nœud** : `rm /var/lib/alarm/cd/node<N>.digest` puis `sudo systemctl start alarm-cd-orchestrate.service`. Un nœud retiré durablement doit sortir de `NODES_ORDER`, sinon chaque tick le signale injoignable.
 - **Couverture** : `tests/unit/test_cd_orchestrate.py` (vrai script, faux `ssh`/`docker`/canary).
 
@@ -297,30 +318,30 @@ Sites : node1 + node2 = Izeron, node3 = OVH, node4 + node5 = Beaufort, node6 + n
 
 1. Lit `GET :8008/cluster` (API Patroni de la cible, sinon d'un autre des 7 nœuds). Illisible → exit `3`, pas de redémarrage.
 2. Cible **pas leader** → rien de plus, comme avant.
-3. Cible **leader** → choisit un candidat : non leader, `streaming`, sur la timeline du leader, sans `nofailover` ; d'abord un nœud **qui n'est plus à redémarrer dans ce passage** (`--pending`, fourni par l'orchestrateur), puis un **votant etcd** (`--voters`, = `VOTERS` de l'orchestrateur), puis le **plus petit lag**. Aucun → event `switchover/failure` `no_candidate`, exit `3`.
+3. Cible **leader** → choisit un candidat : non leader, `streaming`, sur la timeline du leader, sans `nofailover` ; d'abord un nœud **qui n'est plus à redémarrer dans ce passage** (`--pending`, fourni par l'orchestrateur), puis un **votant etcd** (`--voters`, = `VOTERS` de l'orchestrateur ; lancé à la main, lus dans les `.env.prod.nodeN` comme l'orchestrateur), puis le **plus petit lag**. Aucun → event `switchover/failure` `no_candidate`, exit `3`.
 4. `POST http://<IP WG cible>:8008/switchover` `{"leader": "nodeN", "candidate": "nodeM"}` (Patroni répond de façon synchrone, ~20 s au plus ; sa réponse est journalisée), puis interroge `/cluster` toutes les 2 s jusqu'à ce qu'**un autre membre soit leader et la cible replica**, au plus `SWITCHOVER_TIMEOUT` = **60 s** depuis la demande. Dépassé → event `switchover/failure` `timeout`, exit `3`.
 5. Bascule faite → event `switchover/success` `{"from", "to"}`, puis `canary_start` et le redémarrage habituel (la cible est désormais un replica).
 
 Exit `3` = « pas prêt » pour l'orchestrateur : nœud reporté au prochain passage (tick 2 min), sans cooldown ; un votant reporté reporte les votants suivants. **Jamais** de redémarrage du leader sans bascule terminée. Les événements post-bascule suivent le nouveau leader grâce au re-discover de `post_event` (premier POST en 503 « replica » sur l'ancien leader).
 
-Depuis le 2026-11-13 (INV-197, ci-dessous), le leader passe avant-dernier du passage : une seule bascule par passage, vers un nœud déjà à jour. Avant, node3 leader au départ basculait vers node1 ou node2, tous deux encore sur l'ancienne image.
+Depuis le 2026-11-13 (INV-197, ci-dessous), le leader passe avant-dernier du passage : une seule bascule par passage, vers un nœud déjà à jour. Avant, OVH (alors node3) leader au départ basculait vers onsite-1 ou onsite-2, tous deux encore sur l'ancienne image.
 
 **Non couvert** : `alarm-cd-rollback.sh` (retour arrière, cible déjà basculée par le canary dans le cas nominal) et les redémarrages manuels. **Couverture** : `tests/unit/test_cd_canary_switchover.py`, `tests/unit/test_cd_orchestrate.py` ; non vérifié sur un vrai Patroni.
 
 ### Un backend primary après chaque bascule et chaque redémarrage (2026-11-13, INV-197)
 
-**Incident du 2026-11-13** (UTC) : passage `3 7 6 5 4 2 1` à 07:41:31, node3 leader. À 07:41:41 il bascule vers node1 (onsite-1), dernier du passage, donc encore sur l'**ancienne** image. Patroni a un leader (node1, timeline 324) mais **aucun backend ne se dit primary** jusqu'à 07:59:20, quand le canary de node1 le fait basculer vers node2 (déjà à jour, primary aussitôt). Entre-temps le passage a continué (une étape toutes les ~3 min) : ~18 min sans aucune écriture, « Aucun backend primary disponible » sur les passerelles, SMS INV-171 ; INV-170 muet (Patroni avait un leader). Cause côté backend non prouvée : logs du conteneur perdus à la recréation, `logging_collector` éteint.
+**Incident du 2026-11-13** (UTC, numérotation d'avant le 2026-12-18 : node3 = OVH, node1 = onsite-1, node2 = onsite-2) : passage `3 7 6 5 4 2 1` à 07:41:31, node3 leader. À 07:41:41 il bascule vers node1 (onsite-1), dernier du passage, donc encore sur l'**ancienne** image. Patroni a un leader (node1, timeline 324) mais **aucun backend ne se dit primary** jusqu'à 07:59:20, quand le canary de node1 le fait basculer vers node2 (déjà à jour, primary aussitôt). Entre-temps le passage a continué (une étape toutes les ~3 min) : ~18 min sans aucune écriture, « Aucun backend primary disponible » sur les passerelles, SMS INV-171 ; INV-170 muet (Patroni avait un leader). Cause côté backend non prouvée : logs du conteneur perdus à la recréation, `logging_collector` éteint.
 
 `alarm-cd-canary.sh` :
 
 1. **Attente d'un backend primary** après chaque bascule terminée (avant `switchover/success`) et après chaque redémarrage (avant le soak) : exactement un backend répond `/health` avec `role=primary` et `cluster_writable=true` (`discover_leader`, 7 sondes ; après une bascule, l'ancien leader ne compte pas), sondé toutes les 2 s, au plus `PRIMARY_TIMEOUT` = **60 s**. Normal attendu ~7 s (le backend lit `GET patroni:8008/primary` toutes les 5 s, timeout 2 s, et se dit primary avant ses migrations INV-152) ; un tour de sondes coûte jusqu'à 21 s si des nœuds ne répondent pas.
 2. **Cible replica** : même attente **avant** de la redémarrer ; aucun primary → exit `3`, rien touché, reportée. Le CD ne redémarre jamais un nœud tant qu'aucun backend n'écrit.
-3. **Aucun primary en 60 s** : logs du backend du leader sauvés, **seconde bascule** (`POST :8008/switchover` sur l'API du leader) vers un autre replica sain (règles INV-187 ; après une bascule, l'ancien leader compte comme pas encore à jour), nouvelle attente de 60 s, puis **arrêt du passage quoi qu'il arrive** : exit `2` (orchestrateur : `failure`, cooldown 1 h) et email `[ALARME-MURGAT] CD arrete : aucun backend primary apres …` par `/opt/alarm/send-alert-email.py` (SMTP de NODE3 : marche sans base inscriptible, comme §9quinquies). Event `switchover/failure` `no_primary` seulement si un primary est revenu. Une seule seconde bascule, jamais de boucle. Coupure due au CD bornée à ~3 min au pire.
+3. **Aucun primary en 60 s** : logs du backend du leader sauvés, **seconde bascule** (`POST :8008/switchover` sur l'API du leader) vers un autre replica sain (règles INV-187 ; après une bascule, l'ancien leader compte comme pas encore à jour), nouvelle attente de 60 s, puis **arrêt du passage quoi qu'il arrive** : exit `2` (orchestrateur : `failure`, cooldown 1 h) et email `[ALARME-MURGAT] CD arrete : aucun backend primary apres …` par `/opt/alarm/send-alert-email.py` (SMTP d'OVH : marche sans base inscriptible, comme §9quinquies). Event `switchover/failure` `no_primary` seulement si un primary est revenu. Une seule seconde bascule, jamais de boucle. Coupure due au CD bornée à ~3 min au pire.
 4. **Logs** : avant chaque recréation d'un backend (`start-prod-node.sh`), `docker logs --timestamps --tail 300 nodeN-backend-1` → `/var/lib/alarm/cd/logs/nodeN-<UTC>.log` sur la machine du nœud, 10 gardés.
 
-`alarm-cd-orchestrate.sh` : le nœud du backend primary (cherché à chaque passage, même avec `API_BASE` fixé) passe **avant-dernier** (node3 leader → `7 6 5 4 2 3 1`) ; node1 reste dernier (son `canary_promoted` = « Déploiement complet »). `--pending` compte aussi les nœuds reportés plus tôt dans le passage (ancienne image). Pourquoi l'ordre plutôt que le seul choix du candidat : INV-187 préfère déjà un nœud qui n'est plus à redémarrer, mais un leader premier du passage n'en a aucun.
+`alarm-cd-orchestrate.sh` : le nœud du backend primary (cherché à chaque passage, même avec `API_BASE` fixé) passe **avant-dernier** (node1 leader → `5 4 3 2 7 1 6`) ; le dernier de `NODES_ORDER` (node6, onsite-1) reste la fin de chaîne : l'orchestrateur lui passe `--chain-end`, son canary ajoute `"chain_end": true` aux `details` de son `canary_promoted`, et le backend n'envoie « Déploiement complet » que pour cet event (aucun nom de nœud dans le backend). `--pending` compte aussi les nœuds reportés plus tôt dans le passage (ancienne image). Pourquoi l'ordre plutôt que le seul choix du candidat : INV-187 préfère déjà un nœud qui n'est plus à redémarrer, mais un leader premier du passage n'en a aucun.
 
-**Couverture** : `tests/unit/test_cd_canary_primary.py`, `tests/unit/test_cd_orchestrate.py`. Non vérifié sur un vrai Patroni. Scripts posés **à la main** sur NODE3 : réinstaller (§9bis, commandes au §12, 2026-11-13).
+**Couverture** : `tests/unit/test_cd_canary_primary.py`, `tests/unit/test_cd_orchestrate.py`. Non vérifié sur un vrai Patroni. Scripts posés **à la main** sur OVH : réinstaller (§9bis, commandes au §12, 2026-11-13).
 
 ---
 
@@ -348,7 +369,7 @@ Avant le `up -d` de la nouvelle image, le script canary :
 
 En cas de rollback :
 1. `docker tag <last-stable-digest> ghcr.io/.../alarm-backend:stable` (re-pointe le tag local)
-2. Charge `.env.prod.secrets` (`set -a ; . ./.env.prod.secrets ; set +a`, comme `start-prod-node.sh` — INV-180, constat NODE3 2026-10-30 : sans lui compose refuse « SECRET_KEY missing »), puis `docker compose --env-file .env.prod.nodeX up -d` (relance avec l'ancienne image)
+2. Charge `.env.prod.secrets` (`set -a ; . ./.env.prod.secrets ; set +a`, comme `start-prod-node.sh` — INV-180, constat OVH 2026-10-30 : sans lui compose refuse « SECRET_KEY missing »), puis `docker compose --env-file .env.prod.nodeX up -d` (relance avec l'ancienne image ; non votant : `up -d --no-deps patroni backend`, rôle lu dans `ETCD_INITIAL_CLUSTER` de `${ALARM_DIR:-/opt/alarm}/.env.prod.nodeX` sur OVH)
 3. Logger `kind=rollback` dans `deployment_events` (cf §6) avec les 5 dernières lignes de log de la nouvelle image en `details_json`
 4. Email à `direction_technique@charlesmurgat.com`
 5. **Halte du canary** : les nœuds restants ne sont pas updatés, pour ne pas répliquer le bug
@@ -386,7 +407,7 @@ En cas de rollback :
 CREATE TABLE deployment_events (
   id           BIGSERIAL PRIMARY KEY,
   ts           TIMESTAMPTZ NOT NULL DEFAULT now(),
-  node         TEXT NOT NULL,                -- 'node1' | 'node2' | 'node3'
+  node         TEXT NOT NULL,                -- 'node1' … 'node7'
   image        TEXT NOT NULL,                -- 'alarm-backend' | 'alarm-patroni'
   kind         TEXT NOT NULL,                -- 'pull' | 'canary_start' | 'canary_promoted'
                                              -- | 'rollback' | 'abort' | 'manual_override'
@@ -410,7 +431,7 @@ CREATE INDEX ON deployment_events (node, kind, ts DESC);
 - **Email** à `direction_technique@charlesmurgat.com` sur :
   - `kind=rollback` (toujours)
   - `kind=abort` (toujours)
-  - `kind=canary_promoted` avec `node='node1'` (= dernier nœud → déploiement complet)
+  - `kind=canary_promoted` avec `"chain_end": true` dans `details` (= canary du dernier nœud de `NODES_ORDER`, node6 = onsite-1 depuis le 2026-12-18 → déploiement complet ; drapeau posé par l'orchestrateur via `--chain-end`, jusqu'au 2026-12-18 le backend testait `node='node1'`)
   - `kind=manual_override` (l'humain a forcé un truc)
 - Pas de webhook Slack V1 (pas configuré dans le projet).
 - **Pas de Push FCM aux apps Android sur rollback**. INV-ANDROID-600/601 décrivent les FCM data messages — rajouter un type `deployment_status` serait techniquement faisable mais hors scope V1 (rationale : le rollback automatique remet l'app dans l'état précédent qui marchait, donc rien à signaler côté client ; et un rollback réussi ne devrait causer aucune dégradation perceptible).
@@ -418,7 +439,7 @@ CREATE INDEX ON deployment_events (node, kind, ts DESC);
 **Dashboard** :
 - Endpoint `/admin/deployments` (HTML simple, comme `index.html`) qui interroge la table et affiche : timeline des events, état canary actuel par nœud, historique des rollbacks.
 - Endpoint `/api/deployment/state` (JSON) consommé par le dashboard.
-- **Pas de Grafana V1** — installation prévue côté NODE3 cloud (cf §17 du provisioning) mais non bloquant pour CD V1.
+- **Pas de Grafana V1** — installation prévue côté OVH (cf §17 du provisioning) mais non bloquant pour CD V1.
 
 **Auth** : table protégée par `is_admin=True` (INV-077). Pas de modif via API ; seul l'orchestrateur insère, via psql en local.
 
@@ -427,7 +448,7 @@ CREATE INDEX ON deployment_events (node, kind, ts DESC);
 - **journald only** : pas requêtable cross-nœud, ne survit pas à un reboot prolongé (rotation 2 Go cf §8 du provisioning), pas accessible depuis le dashboard. **Rejeté** comme source unique mais **gardé en parallèle** (chaque action écrit aussi un log structuré dans journald local, double écriture pour debug).
 - **GitHub Deployments API** : standard, mais (a) nécessite que l'orchestrateur soit GitHub-aware, (b) pas requêtable depuis le backend pour le dashboard interne, (c) pas de réplication ni de durabilité on-prem. **Rejeté** comme source de vérité, **éventuellement** miroir read-only V2.
 - **Slack webhook** : aucun canal Slack du projet aujourd'hui. **Différé**.
-- **Dashboard Grafana** : préférable mais nécessite l'installation côté NODE3 cloud. **Différé**, pas bloquant V1.
+- **Dashboard Grafana** : préférable mais nécessite l'installation côté OVH. **Différé**, pas bloquant V1.
 
 ### Questions ouvertes
 
@@ -467,7 +488,7 @@ Avant de juger l'état applicatif, le détecteur **doit prouver** que ses propre
 
 - `ping -c 3 -W 2 1.1.1.1` ET `ping -c 3 -W 2 9.9.9.9` (Cloudflare + Quad9 — déjà sources NTP, cf §7 du provisioning) — **2/2** doivent répondre
 - `ping -c 3 -W 2 10.99.0.2` ET `ping -c 3 -W 2 10.99.0.3` (mesh WG vers les 2 onsite) — **2/2** doivent répondre
-- `curl -fsS --max-time 5 https://api.github.com/zen` (joindre GitHub depuis NODE3, prérequis pour re-tag GHCR ensuite)
+- `curl -fsS --max-time 5 https://api.github.com/zen` (joindre GitHub depuis OVH, prérequis pour re-tag GHCR ensuite)
 
 Si **n'importe lequel** échoue → le détecteur est en **vue partielle**, ne peut pas conclure → **repli défensif : pas d'emergency**. Logue `kind=emergency_aborted_network` dans `deployment_events` pour traçabilité.
 
@@ -507,7 +528,7 @@ Le détecteur lit les 3 vues (la sienne + les 2 autres via curl WG) puis appliqu
 - *1d — restart-loop* : ≥ 2/3 backends rapportent `container_restart_count` croissant (≥ 3 en 5 min) **dans leur propre `peer-health`** (= ils ont relevé eux-mêmes l'incrément, pas une vue externe). Trigger reste : **≥ 2/3** par majorité.
 
 Cette refonte garantit que :
-- Une partition NODE3 ↔ site (NAT down) ne déclenche pas d'emergency : NODE3 voit onsite-1/2 timeout, mais 1a exclut les timeouts → cond 1 inopérante.
+- Une partition OVH ↔ site (NAT down) ne déclenche pas d'emergency : OVH voit onsite-1/2 timeout, mais 1a exclut les timeouts → cond 1 inopérante.
 - Une partition entre les 2 onsite (RAR vu le même switch) ne déclenche pas non plus : majorité 2/3 nécessaire.
 - Une vraie panne logicielle (image bug) sera vue par les 3 nœuds simultanément → vote unanime → trigger.
 
@@ -526,7 +547,7 @@ Cette refonte garantit que :
 
 **Workflow** :
 
-L'orchestrateur sur NODE3 (qui fait déjà le canary §4) tourne aussi un détecteur toutes les 60 s. Si les 6 conditions sont vraies :
+L'orchestrateur sur OVH (qui fait déjà le canary §4) tourne aussi un détecteur toutes les 60 s. Si les 6 conditions sont vraies :
 
 1. INSERT `deployment_events (kind='emergency_promote', actor='auto-emergency')` avec contexte
 2. Re-tag GHCR : `:stable` ← `:sha-<bot>` (idem la promo manuelle, mais déclenchée par le détecteur)
@@ -538,7 +559,7 @@ L'orchestrateur sur NODE3 (qui fait déjà le canary §4) tourne aussi un détec
 **Garde-fous** :
 
 - L'humain peut désactiver à tout moment : `UPDATE system_config SET value='false' WHERE key='ai_emergency_promote_enabled'` (clé Postgres, propagée immédiatement par les 3 backends).
-- Si le détecteur lui-même est sur un nœud cassé (NODE3 KO), il ne tourne pas → mode urgence ne se déclenche pas → repli sur l'humain. Acceptable (NODE3 cloud OVH a moins de causes de panne corrélées avec onsite).
+- Si le détecteur lui-même est sur un nœud cassé (OVH KO), il ne tourne pas → mode urgence ne se déclenche pas → repli sur l'humain. Acceptable (OVH a moins de causes de panne corrélées avec onsite).
 - Limite **dure 1/24 h** : si le hotfix urgent du bot casse à son tour, le système ne re-tente pas en boucle. Email + fallback opérateur (cf ci-dessous).
 - Mode urgence ne s'autorise **pas** à modifier l'image `patroni` (uniquement `backend`). Une régression Patroni est trop risquée pour Postgres et la replication.
 
@@ -629,24 +650,24 @@ Un job nightly `.github/workflows/ai-streak-evaluator.yml` :
 | 2 | `infra(cd): variabilisation docker-compose pour image:tag` | `docker-compose.yml` (`build:` → `image: ${REGISTRY}/...:${IMAGE_TAG:-stable}`), `.env.prod.node{1,2,3}` (ajout `REGISTRY`/`IMAGE_TAG`) | PR 3 |
 | 3 | `infra(cd): systemd timer pull avec lock` | `infra/onsite/systemd/alarm-cd-pull.service`, `…timer`, `scripts/alarm-cd-pull.sh` | PR 4 |
 | 4 | `feat(cd): table deployment_events + endpoint admin` | `backend/app/models.py`, `backend/app/api/deployments.py` (nouveau), `backend/app/templates/deployments.html` (ou onglet dans `index.html`), migration Alembic | PR 5 |
-| 5 | `feat(cd): orchestrateur canary séquentiel + soak time` | `scripts/alarm-cd-orchestrate.sh` (sur NODE3), config SSH par WG | PR 6 |
+| 5 | `feat(cd): orchestrateur canary séquentiel + soak time` | `scripts/alarm-cd-orchestrate.sh` (sur OVH), config SSH par WG | PR 6 |
 | 6 | `feat(cd): auto-rollback sur health/restart-loop/lag` | enrichissement de `alarm-cd-orchestrate.sh`, hooks healthcheck | PR 7 |
 | 7 | `ci(cd): workflow promote-stable.yml manuel` | `.github/workflows/promote-stable.yml` | (V1.5) |
 | 8 | `feat(cd): notification email rollback + promo` | `backend/app/notifications/cd_email.py`, branchement orchestrateur | (V1.5) |
 
 **V1.5** (à activer après 5 déploiements clean) :
 - 9 — ✅ `feat(cd): promotion canary auto après soak vert` — **fait 2026-05-22**.
-  - `scripts/alarm-cd-orchestrate.sh` chaîne `alarm-cd-canary.sh` pour les 3 nœuds dans l'ordre §4 (NODE3 → onsite-2 → onsite-1), halt au 1er fail.
+  - `scripts/alarm-cd-orchestrate.sh` chaîne `alarm-cd-canary.sh` pour les 3 nœuds dans l'ordre §4 (OVH → onsite-2 → onsite-1), halt au 1er fail.
   - Idempotence : state file `/var/lib/alarm/cd/orchestrate.state` mémorise `<digest>\t<outcome>\t<ts>` ; no-op si même digest déjà déployé avec succès, cooldown 1 h après fail.
   - Préflight SSH 3 nœuds + lock `/run/alarm-cd-orchestrate/lock`.
-  - Unit systemd `alarm-cd-orchestrate.{service,timer}` sur **NODE3 uniquement**, timer **disable par défaut** (opt-in opérateur après 5 cycles canary manuels validés).
+  - Unit systemd `alarm-cd-orchestrate.{service,timer}` sur **OVH uniquement**, timer **disable par défaut** (opt-in opérateur après 5 cycles canary manuels validés).
   - Patch couplé sur `alarm-cd-canary.sh` : le check d'early-exit ne se limite plus à `cache vs registry` (qui devient toujours vrai après le pull-timer V1.5) — il vérifie aussi `running container vs cached :stable`, sinon la chaîne auto serait un no-op silencieux laissant la prod sur l'ancienne image.
 - 10 — `feat(ai-bot): ai_clean_streak evaluator + auto-merge sans label après ≥ 10 propres`
 
 **V2** (séparé) :
 - Smoke tests automatiques post-promo
-- Staging dédié (NODE3 ?)
-- Grafana sur NODE3
+- Staging dédié (OVH ?)
+- Grafana sur OVH
 - Multi-arch arm64
 - Cosign signing
 - Push FCM `deployment_status` aux apps
@@ -675,7 +696,7 @@ Un job nightly `.github/workflows/ai-streak-evaluator.yml` :
 
 ### Canary (§4)
 - **Q4.1** Switchover Patroni préventif avant restart du primary ? *(oui)*
-- **Q4.2** Lag < 100 ms atteignable depuis NODE3 cloud ? *(à mesurer ; relâcher à 1 s si non)*
+- **Q4.2** Lag < 100 ms atteignable depuis OVH ? *(à mesurer ; relâcher à 1 s si non)*
 - **Q4.3** Switchover préventif onsite-2 si primary ? *(oui par symétrie)*
 - **Q4.4** Différencier soak backend-only vs patroni ? *(soak +90 s pour patroni)*
 
@@ -711,27 +732,27 @@ Un job nightly `.github/workflows/ai-streak-evaluator.yml` :
 
 ## 9bis. Activation V1.5 (runbook opérateur)
 
-> Procédure à appliquer **uniquement après 5 cycles canary manuels validés** (cf §4 — "à activer après 5 déploiements clean"). Sans validation préalable, garder le timer désactivé : la chaîne canary reste pilotée à la main via `./scripts/alarm-cd-canary.sh --node N` un nœud après l'autre.
+> Runbook de l'activation (mai 2026, 3 nœuds, numérotation d'avant le 2026-12-18 : `10.99.0.2` / `.3` = onsite-1 / onsite-2, aujourd'hui `.6` / `.7`). Procédure à appliquer **uniquement après 5 cycles canary manuels validés** (cf §4 — "à activer après 5 déploiements clean"). Sans validation préalable, garder le timer désactivé : la chaîne canary reste pilotée à la main via `./scripts/alarm-cd-canary.sh --node N` un nœud après l'autre.
 
-**Pré-requis (sur NODE3 uniquement)** :
+**Pré-requis (sur OVH uniquement)** :
 1. `alarm-cd-pull.timer` actif sur les 3 nœuds (sinon l'image n'est jamais en cache pour le canary).
-2. Clé SSH `alarm@NODE3` → `alarm@10.99.0.{1,2,3}` fonctionnelle sans password.
+2. Clé SSH `alarm@OVH` → `alarm@10.99.0.{1,2,3}` fonctionnelle sans password.
    **État constaté 2026-05-22** (vérif live SSH) : aucun de ces 3 paths ne marche aujourd'hui. À mettre en place avant activation :
-   - **SSH-from-NODE3 vers onsite (10.99.0.2 + 10.99.0.3) timeout** : UFW sur onsite n'autorise SSH que depuis `172.16.0.0/16` (LAN site). Ajouter sur chaque onsite : `sudo ufw allow from 10.99.0.0/24 to any port 22 proto tcp comment 'SSH mesh WG (CD orchestrator)'`.
-   - **SSH-from-NODE3 vers NODE3 lui-même (10.99.0.1) refused** : sshd sur NODE3 écoute sur `Port 50922` (adaptation cloud OVH cf provisioning §22ter), pas 22. Configurer `~/.ssh/config` du user `alarm` sur NODE3 : `Host 10.99.0.1\n  Port 50922`.
-   - **Pas de clé SSH outbound sur NODE3** : `/home/alarm/.ssh/` ne contient que `authorized_keys`. Générer une paire dédiée : `sudo -u alarm ssh-keygen -t ed25519 -N "" -C "alarm-cd-orchestrator" -f /home/alarm/.ssh/id_ed25519`, puis déposer la pubkey dans `authorized_keys` de `alarm@onsite-1` et `alarm@onsite-2` (et sur NODE3 lui-même pour le self-loop du canary `--node 3`).
+   - **SSH-from-OVH vers onsite (10.99.0.2 + 10.99.0.3) timeout** : UFW sur onsite n'autorise SSH que depuis `172.16.0.0/16` (LAN site). Ajouter sur chaque onsite : `sudo ufw allow from 10.99.0.0/24 to any port 22 proto tcp comment 'SSH mesh WG (CD orchestrator)'`.
+   - **SSH-from-OVH vers OVH lui-même (10.99.0.1) refused** : sshd sur OVH écoute sur `Port 50922` (adaptation cloud OVH cf provisioning §22ter), pas 22. Configurer `~/.ssh/config` du user `alarm` sur OVH : `Host 10.99.0.1\n  Port 50922`.
+   - **Pas de clé SSH outbound sur OVH** : `/home/alarm/.ssh/` ne contient que `authorized_keys`. Générer une paire dédiée : `sudo -u alarm ssh-keygen -t ed25519 -N "" -C "alarm-cd-orchestrator" -f /home/alarm/.ssh/id_ed25519`, puis déposer la pubkey dans `authorized_keys` de `alarm@onsite-1` et `alarm@onsite-2` (et sur OVH lui-même pour le self-loop du canary `--node 1`, `--node 3` avant le 2026-12-18).
 3. Fichier `/etc/alarm/cd.env` avec `GATEWAY_KEY=<même valeur que `.env.prod.secrets`>` ; mode `640 root:alarm`.
 
 **Activation** :
 ```bash
-# === Etape A — Prereqs SSH (depuis ~/poste admin~ et NODE3) ===
+# === Etape A — Prereqs SSH (depuis ~/poste admin~ et OVH) ===
 # A.1. UFW sur onsite-1 ET onsite-2 (le LAN UFW bloque par defaut le SSH depuis WG)
 ssh -i ~/.ssh/alarm_onsite_1 alarm@192.168.1.50 \
   "sudo ufw allow from 10.99.0.0/24 to any port 22 proto tcp comment 'SSH mesh WG (CD orchestrator)'"
 ssh -i ~/.ssh/alarm_onsite_2 alarm@192.168.1.51 \
   "sudo ufw allow from 10.99.0.0/24 to any port 22 proto tcp comment 'SSH mesh WG (CD orchestrator)'"
 
-# A.2. Keypair outbound sur NODE3 (alarm) + ssh_config pour le self-loop sur 50922
+# A.2. Keypair outbound sur OVH (alarm) + ssh_config pour le self-loop sur 50922
 ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   ssh-keygen -t ed25519 -N "" -C "alarm-cd-orchestrator" -f ~/.ssh/id_ed25519
   cat >> ~/.ssh/config <<EOF
@@ -742,7 +763,7 @@ EOF
 '
 # Recuperer la pubkey :
 ALARM_CD_PUB=$(ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cat ~/.ssh/id_ed25519.pub')
-# Distribuer aux 3 noeuds (incl. NODE3 lui-meme) :
+# Distribuer aux 3 noeuds (incl. OVH lui-meme) :
 ssh -i ~/.ssh/alarm_onsite_1 alarm@192.168.1.50 "echo '$ALARM_CD_PUB' >> ~/.ssh/authorized_keys && sort -u ~/.ssh/authorized_keys -o ~/.ssh/authorized_keys"
 ssh -i ~/.ssh/alarm_onsite_2 alarm@192.168.1.51 "echo '$ALARM_CD_PUB' >> ~/.ssh/authorized_keys && sort -u ~/.ssh/authorized_keys -o ~/.ssh/authorized_keys"
 ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 "echo '$ALARM_CD_PUB' >> ~/.ssh/authorized_keys && sort -u ~/.ssh/authorized_keys -o ~/.ssh/authorized_keys"
@@ -753,7 +774,7 @@ ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   done
 '  # Doit afficher 3 lignes "OK on ..."
 
-# === Etape B — Install scripts + units + sudoers + cd.env (sur NODE3 uniquement) ===
+# === Etape B — Install scripts + units + sudoers + cd.env (sur OVH uniquement) ===
 ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   cd /opt/alarm && git pull
   sudo install -m 755 scripts/alarm-cd-orchestrate.sh /usr/local/bin/alarm-cd-orchestrate
@@ -789,7 +810,7 @@ ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
 
 **Désactivation (revert si V1.5 cause des problèmes)** :
 ```bash
-# Sur NODE3 :
+# Sur OVH :
 sudo systemctl disable --now alarm-cd-orchestrate.timer
 sudo systemctl stop alarm-cd-orchestrate.service
 # La chaine canary devient a nouveau manuelle (V1) — alarm-cd-pull.timer
@@ -820,25 +841,25 @@ ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   systemctl cat alarm-cd-orchestrate.timer | grep -E "^(OnUnitActiveSec|RandomizedDelaySec)="   # 2min / 30s
 '
 ```
-Sans cette réinstallation, NODE3 garde le timer 15 min : la promotion rapide (§2) marche quand même, mais node3 n'annonce la version qu'au tick suivant (jusqu'à ~17 min).
+Sans cette réinstallation, OVH garde le timer 15 min : la promotion rapide (§2) marche quand même, mais OVH n'annonce la version qu'au tick suivant (jusqu'à ~17 min).
 
 ---
 
 ## 9ter. Panne contrôlée (INV-176..179, 2026-10-30)
 
-L'onglet Tests (admin) demande l'**arrêt réel** d'un nœud ou d'un site (`stop`) ou la **coupure de son tunnel WireGuard `wg0`** (`netcut`) pendant 1 à 10 min (`POST /api/chaos`, table `chaos_requests`). Le runner `scripts/alarm-chaos.sh` (timer `alarm-chaos.timer`, 1 min, **NODE3 uniquement**, livré désactivé) réclame la demande sur le leader (`GET /internal/chaos/next`, clé passerelle), qui **rejoue les garde-fous** : 1..10 min, nœud connu, **jamais deux voteurs etcd** (`etcd_voters` ; Izeron entier refusé), aucune alarme en cours, un seul test à la fois (garanti par un index unique partiel), tous les membres de `node_locations` présents et sains dans Patroni (7 depuis le 2026-11-05) (cf. `tests/INVARIANTS.md` INV-176/177). Juste avant d'agir, le runner sonde `http://<IP WG>:2379/health` de **chaque** voteur etcd : un seul KO → `failed`, rien n'est arrêté.
+L'onglet Tests (admin) demande l'**arrêt réel** d'un nœud ou d'un site (`stop`) ou la **coupure de son tunnel WireGuard `wg0`** (`netcut`) pendant 1 à 10 min (`POST /api/chaos`, table `chaos_requests`). Le runner `scripts/alarm-chaos.sh` (timer `alarm-chaos.timer`, 1 min, **OVH uniquement**, livré désactivé) réclame la demande sur le leader (`GET /internal/chaos/next`, clé passerelle), qui **rejoue les garde-fous** : 1..10 min, nœud connu, **jamais deux voteurs etcd** (`etcd_voters` ; Izeron entier refusé), aucune alarme en cours, un seul test à la fois (garanti par un index unique partiel), tous les membres de `node_locations` présents et sains dans Patroni (7 depuis le 2026-11-05) (cf. `tests/INVARIANTS.md` INV-176/177). Juste avant d'agir, le runner sonde `http://<IP WG>:2379/health` de **chaque** voteur etcd : un seul KO → `failed`, rien n'est arrêté.
 
-- **Restauration garantie (INV-178)** : sur la cible, **avant** `docker stop $CIDS` : `docker update --restart=always $CIDS` (un reboot de l'hôte pendant la fenêtre relance les conteneurs ; `unless-stopped` ne relance pas un conteneur arrêté à la main) puis `setsid nohup sh -c 'sleep <échéance+60> ; docker start $CIDS ; docker update --restart=unless-stopped $CIDS'`, prouvé par le marqueur `ARMED` puis par un `pgrep` depuis une nouvelle session SSH. Le nœud redémarre même si le runner, NODE3 ou le réseau disparaissent. À l'échéance, le runner relance lui-même (`docker start` + `unless-stopped`, puis `pkill -f '[a]larm-chaos-<id>$'` désarme la restauration armée de ce seul test) et attend `/health` 200 + membre Patroni `running` (leader) ou `streaming` (replica) (≤ 300 s) → `restored`, sinon `failed`. Tout échec relance aussitôt tous les nœuds déjà touchés.
+- **Restauration garantie (INV-178)** : sur la cible, **avant** `docker stop $CIDS` : `docker update --restart=always $CIDS` (un reboot de l'hôte pendant la fenêtre relance les conteneurs ; `unless-stopped` ne relance pas un conteneur arrêté à la main) puis `setsid nohup sh -c 'sleep <échéance+60> ; docker start $CIDS ; docker update --restart=unless-stopped $CIDS'`, prouvé par le marqueur `ARMED` puis par un `pgrep` depuis une nouvelle session SSH. Le nœud redémarre même si le runner, OVH ou le réseau disparaissent. À l'échéance, le runner relance lui-même (`docker start` + `unless-stopped`, puis `pkill -f '[a]larm-chaos-<id>$'` désarme la restauration armée de ce seul test) et attend `/health` 200 + membre Patroni `running` (leader) ou `streaming` (replica) (≤ 300 s) → `restored`, sinon `failed`. Tout échec relance aussitôt tous les nœuds déjà touchés.
 - **Arrêt anticipé** : bouton « Restaurer maintenant » (`DELETE /api/chaos/{id}` sur un test en cours) ou alarme survenue pendant la fenêtre : le runner interroge `GET /internal/chaos/{id}/abort` juste avant chaque `docker stop` (raison → `failed`, rien de plus n'est arrêté) puis toutes les 10 s et restaure tout de suite (événement `early_restore`, audité).
 - **Verrou partagé avec le CD** : `/var/lib/alarm/cd/orchestrate.lock` (`flock -n`), pris par `alarm-cd-orchestrate.sh` **et** `alarm-chaos.sh` (remplace `/run/alarm-cd-orchestrate/lock`, qui disparaissait avec le oneshot) : pas de déploiement pendant un test, pas de test pendant un déploiement (le runner ne réclame rien et réessaie au tick suivant).
 - **Résultat (INV-179)** : `GET /api/chaos` = 10 dernières demandes, événements (`started {leader_before}`, `leader_changed`, `restored {leader_after, restore_seconds}`, `failed {reason}`) et `alerts` = `AuditEvent` de la fenêtre (ce que le système a fait pendant la panne). Audit `chaos_requested|cancelled|started|early_restore|restored|failed`.
-- **Mode `netcut` — coupure réseau (INV-177/178)** : le runner ne touche pas à docker ; par SSH il lance sur chaque nœud cible `sudo -n /usr/local/bin/alarm-chaos-net cut T×60`. Ce helper **root, sur la cible** (`scripts/alarm-chaos-net.sh`, posé par `infra/onsite/install.sh` donc déployé partout par `alarm-host-sync` ; `sudo -n` autorisé par l'alias `ALARM_CHAOS` de `infra/onsite/sudoers/alarm-cd`, que `install.sh` pose en 440 après `visudo -c -q -f`) vérifie que `wg-quick@wg0` est l'unit active (sinon exit 1, rien n'est touché : couper une unit inactive serait un faux positif), arme **d'abord** le timer systemd transitoire `alarm-chaos-restore` (`systemd-run --on-active=S --timer-property=AccuracySec=1s`, sans `--collect` : jusqu'à 10 tentatives à 30 s d'écart — unit déjà active → rien, sinon `wg-quick down wg0` (interface résiduelle d'un `ExecStop` en erreur) puis `systemctl start wg-quick@wg0` — journalisés par `journalctl -u alarm-chaos-restore`, un échec final reste dans `systemctl --failed`), vérifie qu'il est actif, puis seulement arme la coupure `alarm-chaos-cut` 5 s plus tard (la session SSH du runner passe par `wg0`) et imprime `ARMED`. `AccuracySec=1s` : sans lui, systemd tire un timer jusqu'à 1 min en retard. Armement en échec → exit 1, rien n'est coupé ; arguments invalides (secondes hors 60..720 ou pas en décimal strict, `0777` serait lu en octal par bash) → exit 2. La restauration ne dépend donc ni de NODE3, ni du VPN, ni d'une session SSH. Sans `ARMED` (refus, SSH interrompu après l'armement) → `failed` et `restore` tenté. `abort` relu juste avant chaque `cut` (raison → `failed`, rien de plus n'est coupé). ~20 s après le dernier `cut`, une sonde de `/health` de chaque cible (toute réponse HTTP compte) : elle répond encore → `failed` « coupure non effective » et `restore`. **Arrêt anticipé** : `restore` tenté par SSH ; la cible est normalement injoignable (le runner passe par `wg0`), son timer remet alors `wg0` à l'échéance et l'attente de santé court jusqu'à l'échéance + 300 s. À l'échéance le runner n'a rien à faire à distance : il attend `wait_healthy` (≤ 300 s) → `restored` / `failed` ; chaque cible revenue reçoit `restore`, qui désarme son timer s'il attend encore. `alarm-chaos-net restore` remet `wg0` à la main (même tentative) puis `systemctl stop alarm-chaos-restore.timer` (timer gardé si `wg0` ne revient pas).
-  - **Coupure d'OVH refusée en V1** : `netcut node3` est refusé par l'API **et** par le runner (il vit sur NODE3 et n'atteint les cibles que par `wg0` : il serait aveugle, et l'UI servie par NODE3 avec lui). `stop node3` reste le test « OVH arrêté ».
-  - **Risque assumé — nœud passerelle = site aveugle** : couper un nœud qui héberge une passerelle (`gateway_hosts` ; défaut **`node2` = onsite-2, Izeron** et **`node4` = alarm-1, Beaufort** ; `node5` n'en héberge aucune) rend **ce site aveugle pendant T min : ni alarme par contact sec, ni SMS, ni appels** : la passerelle ne joint plus aucun backend (ses URLs sont les IP `10.99.0.x` de `wg0`, y compris celle de son propre hôte) et met en file. `netcut node2` isole en plus un voteur etcd (un seul : permis). C'est précisément le scénario à observer (alertes INV-144/172, panneau résilience) ; le `confirm()` de l'onglet Tests l'écrit en toutes lettres ; ne pas le lancer pendant une période d'astreinte sensible.
+- **Mode `netcut` — coupure réseau (INV-177/178)** : le runner ne touche pas à docker ; par SSH il lance sur chaque nœud cible `sudo -n /usr/local/bin/alarm-chaos-net cut T×60`. Ce helper **root, sur la cible** (`scripts/alarm-chaos-net.sh`, posé par `infra/onsite/install.sh` donc déployé partout par `alarm-host-sync` ; `sudo -n` autorisé par l'alias `ALARM_CHAOS` de `infra/onsite/sudoers/alarm-cd`, que `install.sh` pose en 440 après `visudo -c -q -f`) vérifie que `wg-quick@wg0` est l'unit active (sinon exit 1, rien n'est touché : couper une unit inactive serait un faux positif), arme **d'abord** le timer systemd transitoire `alarm-chaos-restore` (`systemd-run --on-active=S --timer-property=AccuracySec=1s`, sans `--collect` : jusqu'à 10 tentatives à 30 s d'écart — unit déjà active → rien, sinon `wg-quick down wg0` (interface résiduelle d'un `ExecStop` en erreur) puis `systemctl start wg-quick@wg0` — journalisés par `journalctl -u alarm-chaos-restore`, un échec final reste dans `systemctl --failed`), vérifie qu'il est actif, puis seulement arme la coupure `alarm-chaos-cut` 5 s plus tard (la session SSH du runner passe par `wg0`) et imprime `ARMED`. `AccuracySec=1s` : sans lui, systemd tire un timer jusqu'à 1 min en retard. Armement en échec → exit 1, rien n'est coupé ; arguments invalides (secondes hors 60..720 ou pas en décimal strict, `0777` serait lu en octal par bash) → exit 2. La restauration ne dépend donc ni d'OVH, ni du VPN, ni d'une session SSH. Sans `ARMED` (refus, SSH interrompu après l'armement) → `failed` et `restore` tenté. `abort` relu juste avant chaque `cut` (raison → `failed`, rien de plus n'est coupé). ~20 s après le dernier `cut`, une sonde de `/health` de chaque cible (toute réponse HTTP compte) : elle répond encore → `failed` « coupure non effective » et `restore`. **Arrêt anticipé** : `restore` tenté par SSH ; la cible est normalement injoignable (le runner passe par `wg0`), son timer remet alors `wg0` à l'échéance et l'attente de santé court jusqu'à l'échéance + 300 s. À l'échéance le runner n'a rien à faire à distance : il attend `wait_healthy` (≤ 300 s) → `restored` / `failed` ; chaque cible revenue reçoit `restore`, qui désarme son timer s'il attend encore. `alarm-chaos-net restore` remet `wg0` à la main (même tentative) puis `systemctl stop alarm-chaos-restore.timer` (timer gardé si `wg0` ne revient pas).
+  - **Coupure d'OVH refusée en V1** : `netcut node1` (OVH, `node3` avant le 2026-12-18) est refusé par l'API **et** par le runner (il vit sur OVH et n'atteint les cibles que par `wg0` : il serait aveugle, et l'UI servie par OVH avec lui). `stop node1` reste le test « OVH arrêté ».
+  - **Risque assumé — nœud passerelle = site aveugle** : couper un nœud qui héberge une passerelle (`gateway_hosts` ; défaut **`node7` = onsite-2, Izeron** et **`node2` = alarm-1, Beaufort** ; `node3` (alarm-2) n'en héberge aucune) rend **ce site aveugle pendant T min : ni alarme par contact sec, ni SMS, ni appels** : la passerelle ne joint plus aucun backend (ses URLs sont les IP `10.99.0.x` de `wg0`, y compris celle de son propre hôte) et met en file. `netcut node7` isole en plus un voteur etcd (un seul : permis). C'est précisément le scénario à observer (alertes INV-144/172, panneau résilience) ; le `confirm()` de l'onglet Tests l'écrit en toutes lettres ; ne pas le lancer pendant une période d'astreinte sensible.
 
 **Prérequis sur les 5 hôtes** : systemd-logind ne doit pas tuer les processus d'une session SSH fermée, sinon la restauration armée disparaît avec la session (le runner le détecte par `pgrep` et refuse le test, qui devient alors impossible). Défaut Debian 12/13 : `KillUserProcesses=no`. À vérifier une fois par hôte (rien, ou `=no`) : `grep -i '^KillUserProcesses' /etc/systemd/logind.conf /etc/systemd/logind.conf.d/*.conf 2>/dev/null`.
 
-**Installation manuelle sur NODE3** (comme l'orchestrateur §9bis, prérequis SSH/cd.env identiques ; **pas** posé par `install.sh` — contrairement au helper `alarm-chaos-net` et à la sudoers, qui le sont sur les nœuds cibles) :
+**Installation manuelle sur OVH** (comme l'orchestrateur §9bis, prérequis SSH/cd.env identiques ; **pas** posé par `install.sh` — contrairement au helper `alarm-chaos-net` et à la sudoers, qui le sont sur les nœuds cibles) :
 ```bash
 ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   cd /opt/alarm && git pull
@@ -851,7 +872,7 @@ ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 '
   sudo systemctl enable --now alarm-chaos.timer
 '
 ```
-Premier test conseillé : `stop node5` 2 min, puis `node4`, puis `node3` (= « OVH arrêté », un seul voteur) ; puis `netcut node5` 2 min (vérifier avant : `ssh alarm@10.99.0.5 sudo -n /usr/local/bin/alarm-chaos-net cut 1` doit répondre `usage` et exit 2, preuve que la sudoers et le helper sont posés). Désactivation : `sudo systemctl disable --now alarm-chaos.timer`. Couverture : `tests/unit/test_alarm_chaos.py` (vrai runner, faux `ssh`/`curl`), `tests/unit/test_alarm_chaos_net.py` (vrai helper, faux `systemd-run`/`systemctl`), `tests/integration/test_chaos_inv176.py`, job `smoke-install-chaos` de `cd-install-smoke.yml` (vrai `systemd-run` sur une unit factice : `AccuracySec=1s`, coupure puis restauration, refus si l'unit est inactive ; sudoers lint + `sudo -n`).
+Premier test conseillé : `stop node3` (alarm-2) 2 min, puis `node2` (alarm-1), puis `node1` (= « OVH arrêté », un seul voteur) ; puis `netcut node3` 2 min (vérifier avant : `ssh alarm@10.99.0.3 sudo -n /usr/local/bin/alarm-chaos-net cut 1` doit répondre `usage` et exit 2, preuve que la sudoers et le helper sont posés). Désactivation : `sudo systemctl disable --now alarm-chaos.timer`. Couverture : `tests/unit/test_alarm_chaos.py` (vrai runner, faux `ssh`/`curl`), `tests/unit/test_alarm_chaos_net.py` (vrai helper, faux `systemd-run`/`systemctl`), `tests/integration/test_chaos_inv176.py`, job `smoke-install-chaos` de `cd-install-smoke.yml` (vrai `systemd-run` sur une unit factice : `AccuracySec=1s`, coupure puis restauration, refus si l'unit est inactive ; sudoers lint + `sudo -n`).
 
 ---
 
@@ -874,7 +895,7 @@ Valeurs de la prod (relevées le 2026-11-09 : la configuration dynamique ne cont
 | `postgresql.parameters.archive_timeout` | **`0`** tant qu'`archive_command` n'archive rien | absent | reload |
 
 ```bash
-P="docker exec node3-patroni-1 patronictl -c /etc/patroni/patroni.yml"   # nodeN-patroni-1 sur nodeN
+P="docker exec node1-patroni-1 patronictl -c /etc/patroni/patroni.yml"   # sur OVH (node1) ; nodeN-patroni-1 sur nodeN
 $P show-config                                    # lire (ou : curl -s http://10.99.0.N:8008/config)
 $P edit-config -p archive_timeout=0 --force       # paramètre PostgreSQL (-p), sans éditeur
 $P edit-config -s loop_wait=8 --force             # clé Patroni (-s)
@@ -886,7 +907,7 @@ $P list                                           # « Pending restart » = red�
 - **Contrôle** : `alarm-node-check` (INV-186) lit `GET http://<IP WireGuard>:8008/config` chaque jour sur alarm-1 à alarm-4 et passe KO `patroni_archive` si `archive_timeout` est non nul sans vraie `archive_command` (INV-188). Les autres valeurs ne sont pas contrôlées.
 - **Incident du 2026-11-06** : `archive_mode on`, `archive_command 'true'` et `archive_timeout '10'` dans la configuration dynamique. PostgreSQL forçait un segment WAL de 16 Mo toutes les 10 s : ~100 Mo/min (~6 Go/h) de WAL quasi vides vers les 6 replicas, 4,6 Go de `pg_wal` sur le leader, replicas de Beaufort (relais OVH) re-clonés après la moindre coupure (INV-168). Corrigé à chaud par `edit-config -p archive_timeout=0 --force` (reload) : ~6 Ko/min.
 - **Sauvegardes réelles** (pgBackRest) : projet séparé. Il posera une vraie `archive_command` (et `archive_timeout` s'il le faut) ; le contrôle l'accepte. Depuis le 2026-11-09, dump logique quotidien sans archivage des WAL (§9quinquies, INV-191) : rien ne change ici.
-- **Journaux PostgreSQL (suggestion du 2026-11-13, NON appliquée, à décider)** : `logging_collector` est éteint, les journaux de PostgreSQL ne vont qu'au conteneur Patroni et disparaissent à sa recréation (incident INV-197 : cause du blocage de node1 impossible à établir). Proposition : `$P edit-config -p logging_collector=on -p log_filename='postgresql-%a.log' -p log_truncate_on_rotation=on -p log_rotation_age=1d -p log_lock_waits=on --force`. Fichiers dans `log/` du répertoire de données (volume `pgdata`, gardé à la recréation), un par jour de la semaine, écrasés au bout de 7 jours : disque borné. `log_lock_waits` trace toute attente de verrou au-delà de `deadlock_timeout` (1 s), l'hypothèse de l'incident. `logging_collector` est un paramètre `postmaster` : redémarrage de chaque membre, replicas d'abord puis bascule planifiée (comme ci-dessus) ; les autres sont rechargés seuls. Lecture : `docker exec nodeN-patroni-1 ls /var/lib/postgresql/data/patroni/log`.
+- **Journaux PostgreSQL (suggestion du 2026-11-13, NON appliquée, à décider)** : `logging_collector` est éteint, les journaux de PostgreSQL ne vont qu'au conteneur Patroni et disparaissent à sa recréation (incident INV-197 : cause du blocage d'onsite-1, alors node1, impossible à établir). Proposition : `$P edit-config -p logging_collector=on -p log_filename='postgresql-%a.log' -p log_truncate_on_rotation=on -p log_rotation_age=1d -p log_lock_waits=on --force`. Fichiers dans `log/` du répertoire de données (volume `pgdata`, gardé à la recréation), un par jour de la semaine, écrasés au bout de 7 jours : disque borné. `log_lock_waits` trace toute attente de verrou au-delà de `deadlock_timeout` (1 s), l'hypothèse de l'incident. `logging_collector` est un paramètre `postmaster` : redémarrage de chaque membre, replicas d'abord puis bascule planifiée (comme ci-dessus) ; les autres sont rechargés seuls. Lecture : `docker exec nodeN-patroni-1 ls /var/lib/postgresql/data/patroni/log`.
 
 ---
 
@@ -894,13 +915,13 @@ $P list                                           # « Pending restart » = red�
 
 Décision du propriétaire du 2026-11-09 : la base `alarm_db` n'avait **aucune** sauvegarde (la réplication Patroni recopie aussi une suppression ou une migration ratée sur les 7 membres). Restauration à un instant donné (pgBackRest, archivage des WAL) : projet ultérieur.
 
-- **Chaque nuit** (`alarm-db-backup.timer`, 03:00 UTC + jusqu'à 30 min, NODE3 seulement) : `scripts/alarm-db-backup.sh` (`/usr/local/bin/alarm-db-backup`, en `alarm`) choisit dans `GET :8008/cluster` un replica sain (`streaming` sur la timeline du leader, node3 d'abord, lu dans son conteneur), sinon le leader ; `pg_dump -Fc` dans `node3-patroni-1` (PostgreSQL 16), vérifié par `pg_restore --list`, renommé `alarm_db-<AAAAMMJJTHHMMSSZ>-<nœud>.dump` dans `/var/lib/alarm/db-backup` (0700, fichiers 0600). 14 jours gardés (après une sauvegarde réussie seulement), copie sur **alarm-1** (`alarm@10.99.0.4:/var/lib/alarm/db-backup`, SSH dans WireGuard), même rétention. Une sauvegarde déjà en cours : tour sauté.
+- **Chaque nuit** (`alarm-db-backup.timer`, 03:00 UTC + jusqu'à 30 min, OVH seulement) : `scripts/alarm-db-backup.sh` (`/usr/local/bin/alarm-db-backup`, en `alarm`) choisit dans `GET :8008/cluster` un replica sain (`streaming` sur la timeline du leader, node1 = OVH d'abord, lu dans son conteneur), sinon le leader ; `pg_dump -Fc` dans `node1-patroni-1` (PostgreSQL 16), vérifié par `pg_restore --list`, renommé `alarm_db-<AAAAMMJJTHHMMSSZ>-<nœud>.dump` dans `/var/lib/alarm/db-backup` (0700, fichiers 0600). 14 jours gardés (après une sauvegarde réussie seulement), copie sur **alarm-1** (node2, `alarm@10.99.0.2:/var/lib/alarm/db-backup`, SSH dans WireGuard), même rétention. Une sauvegarde déjà en cours : tour sauté.
 - **Rattrapage** (2026-11-12) : chaque nuit, la copie envoie sur alarm-1 **toutes** les sauvegardes locales qu'il n'a pas (liste lue en un `ssh … ls`, même nom = déjà là, la plus ancienne d'abord, 14 jours au plus) ; après une panne d'alarm-1, les nuits manquées y arrivent à son retour sans geste à la main (`N sauvegardes rattrapées sur alarm-1` dans le journal). Une copie en échec : email qui nomme les sauvegardes non copiées, reprises la nuit suivante.
 - **Chaque mois** (`alarm-db-restore-test.timer`, le 1er à 05:00 UTC + jusqu'à 30 min) : la plus récente est restaurée dans un conteneur `postgres:16-alpine` jetable (`--network none`), `users`, `escalation_config` et `system_config` doivent avoir des lignes ; conteneur toujours supprimé.
-- **Échec** (sauvegarde, copie ou test de restauration) : email `[ALARME-MURGAT] … en echec (<machine>)` par `/opt/alarm/send-alert-email.py` (même voie SMTP que la supervision disque, secrets `/opt/alarm/.env.prod.*` : indépendante du cluster), unit `failed`. Témoin indépendant de NODE3 : `alarm-node-check` sur alarm-1, contrôle `sauvegarde_base` KO si la copie la plus récente a plus de 26 h (INV-186).
-- **Pas de chiffrement** : NODE3 et alarm-1 portent déjà la base en clair (membres du cluster) ; la clé devrait vivre sur NODE3 pour le test mensuel, et la perdre perdrait les sauvegardes. Fichiers 0600 `alarm`, transport SSH dans WireGuard.
+- **Échec** (sauvegarde, copie ou test de restauration) : email `[ALARME-MURGAT] … en echec (<machine>)` par `/opt/alarm/send-alert-email.py` (même voie SMTP que la supervision disque, secrets `/opt/alarm/.env.prod.*` : indépendante du cluster), unit `failed`. Témoin indépendant d'OVH : `alarm-node-check` sur alarm-1, contrôle `sauvegarde_base` KO si la copie la plus récente a plus de 26 h (INV-186).
+- **Pas de chiffrement** : OVH et alarm-1 portent déjà la base en clair (membres du cluster) ; la clé devrait vivre sur OVH pour le test mensuel, et la perdre perdrait les sauvegardes. Fichiers 0600 `alarm`, transport SSH dans WireGuard.
 
-**Installation sur NODE3** (à la main comme l'orchestrateur §9bis, prérequis SSH identiques ; une fois le commit promu `:stable`), en `alarm` sur NODE3 (`ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102`) :
+**Installation sur OVH** (à la main comme l'orchestrateur §9bis, prérequis SSH identiques ; une fois le commit promu `:stable`), en `alarm` sur OVH (`ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102`) :
 ```bash
 cd /opt/alarm && { test -f scripts/alarm-db-backup.sh || git pull --ff-only; }   # alarm-host-sync l'a normalement deja aligne
 sudo install -m 755 scripts/alarm-db-backup.sh /usr/local/bin/alarm-db-backup
@@ -910,11 +931,11 @@ sudo install -m 644 infra/onsite/systemd/alarm-db-backup.service infra/onsite/sy
 # Mot de passe de l'utilisateur PostgreSQL `alarm`, lu dans le backend en service, jamais affiche (root:alarm 640)
 sudo install -d -m 750 -o root -g alarm /etc/alarm
 sudo install -m 640 -o root -g alarm /dev/null /etc/alarm/db-backup.env
-docker inspect node3-backend-1 -f '{{range .Config.Env}}{{println .}}{{end}}' \
+docker inspect node1-backend-1 -f '{{range .Config.Env}}{{println .}}{{end}}' \
   | sed -n 's|^DATABASE_URL=postgresql://alarm:\([^@]*\)@.*|PGPASSWORD=\1|p' | sudo tee /etc/alarm/db-backup.env >/dev/null
 sudo grep -c '^PGPASSWORD=.' /etc/alarm/db-backup.env                 # 1
-ssh -o BatchMode=yes alarm@10.99.0.4 'ls -ld /var/lib/alarm/db-backup'   # drwx------ alarm (pose par install.sh sur alarm-1)
-echo "Test de la voie d'alerte des sauvegardes" | /opt/alarm/send-alert-email.py "[ALARME-MURGAT] Test alerte sauvegarde (NODE3)"
+ssh -o BatchMode=yes alarm@10.99.0.2 'ls -ld /var/lib/alarm/db-backup'   # drwx------ alarm (pose par install.sh sur alarm-1 = node2)
+echo "Test de la voie d'alerte des sauvegardes" | /opt/alarm/send-alert-email.py "[ALARME-MURGAT] Test alerte sauvegarde (OVH)"
 #   -> « email OK » attendu ; « SMTP incomplet » : /opt/alarm/.env.prod.secrets pas lisible par alarm (chown alarm, 600)
 docker pull postgres:16-alpine
 sudo systemctl daemon-reload
@@ -927,8 +948,8 @@ systemctl list-timers 'alarm-db-*'
 
 **Restaurer** (perte ou corruption de données ; de préférence sans alarme en cours). La base restaurée est créée **à côté** (`alarm_db_restore`), vérifiée, puis échangée de nom avec `alarm_db`, gardée sous `alarm_db_avant_restauration` : retour arrière possible, coupure de quelques secondes. Tout se fait en `alarm` (propriétaire de `alarm_db`, droit `CREATEDB`), sans superutilisateur. Procédure essayée le 2026-11-09 sur un conteneur PostgreSQL 16 jetable, avec une session ouverte pendant l'échange (pas sur le cluster de prod).
 ```bash
-# Sur NODE3 en alarm. NODE3 perdu : sur alarm-1, memes chemins, avec N=node4 IP=10.99.0.4
-N=node3 IP=10.99.0.1
+# Sur OVH (node1) en alarm. OVH perdu : sur alarm-1, memes chemins, avec N=node2 IP=10.99.0.2
+N=node1 IP=10.99.0.1
 ls -l /var/lib/alarm/db-backup/                                  # choisir la sauvegarde
 F=/var/lib/alarm/db-backup/alarm_db-<AAAAMMJJTHHMMSSZ>-<noeud>.dump
 export PGPASSWORD=$(docker inspect $N-backend-1 -f '{{range .Config.Env}}{{println .}}{{end}}' \
@@ -948,9 +969,9 @@ ALTER DATABASE alarm_db RENAME TO alarm_db_avant_restauration;
 ALTER DATABASE alarm_db_restore RENAME TO alarm_db;
 SQL
 # Redemarrer les 7 backends : ceux des replicas gardent sinon leurs connexions vers l'ancienne base ;
-# au demarrage, le backend applique ses migrations (sauvegarde d'une version plus ancienne). Depuis NODE3
+# au demarrage, le backend applique ses migrations (sauvegarde d'une version plus ancienne). Depuis OVH
 # (cle SSH de l'orchestrateur) ; depuis alarm-1 : `docker restart nodeN-backend-1` sur chaque noeud.
-for p in 3:1 1:2 2:3 4:4 5:5 6:6 7:7; do ssh -o BatchMode=yes alarm@10.99.0.${p#*:} "docker restart node${p%:*}-backend-1"; done
+for n in 1 2 3 4 5 6 7; do ssh -o BatchMode=yes alarm@10.99.0.$n "docker restart node$n-backend-1"; done   # nodeN = 10.99.0.N
 ```
 Retour arrière : même échange de noms dans l'autre sens (`ALTER DATABASE alarm_db_avant_restauration WITH ALLOW_CONNECTIONS true`, puis les deux `RENAME`), puis redémarrer les backends. Une fois la restauration validée : `DROP DATABASE alarm_db_avant_restauration`.
 
@@ -958,7 +979,7 @@ Retour arrière : même échange de noms dans l'autre sens (`ALTER DATABASE alar
 ```bash
 sudo journalctl -u alarm-db-backup -n 50 --no-pager     # derniere sauvegarde : source, taille, copie, retention
 sudo journalctl -u alarm-db-restore-test -n 20 --no-pager # dernier test de restauration
-sudo ls -l /var/lib/alarm/db-backup/                     # NODE3 ; sur alarm-1 : meme chemin
+sudo ls -l /var/lib/alarm/db-backup/                     # OVH ; sur alarm-1 : meme chemin
 sudo -u alarm alarm-db-backup --restore-test             # test de restauration a la demande
 systemctl list-timers 'alarm-db-*'
 ```
@@ -970,15 +991,15 @@ Désactivation : `sudo systemctl disable --now alarm-db-backup.timer alarm-db-re
 
 **Constat du 2026-11-13** : ~1716 Mo par voteur, tout utilisé (`dbSizeInUse` = `dbSize`), 13 clés à la révision 4,69 millions. Aucune compaction n'était configurée : etcd gardait chaque révision des clés de Patroni. À 2 Gio (quota par défaut, `--quota-backend-bytes` non fixé), etcd lève l'alarme `NOSPACE` et refuse toute écriture : Patroni perd sa clé leader, plus aucune écriture dans le cluster.
 
-- **Compaction automatique** : `ETCD_AUTO_COMPACTION_MODE=periodic`, `ETCD_AUTO_COMPACTION_RETENTION=1h` sur le service `etcd` de `docker-compose.yml` (tous les projets qui lancent etcd : node1 à node3, dev, CI, node6/node7 après le déménagement). Compaction toutes les heures, une heure gardée.
+- **Compaction automatique** : `ETCD_AUTO_COMPACTION_MODE=periodic`, `ETCD_AUTO_COMPACTION_RETENTION=1h` sur le service `etcd` de `docker-compose.yml` (tous les projets qui lancent etcd : les voteurs de prod node1, node6, node7, dev, CI, node4/node5 après le déménagement). Compaction toutes les heures, une heure gardée.
 - **Elle ne défragmente pas** : le fichier garde sa taille, les pages libérées sont réutilisées, il cesse donc de grossir. Seule `etcdctl defrag` (ci-dessous) réduit le fichier.
 - **Surveillance** : le backend leader lit `POST /v3/maintenance/status` de chaque voteur de `ETCD_HOSTS` à chaque tick (60 s). `dbSize` d'un voteur à 1024 Mo ou plus → email « etcd : base à N Mo sur 2048 » ; alarme `NOSPACE` → email « etcd plein (NOSPACE) ». Un email par épisode et par niveau ; réarmé quand tous les voteurs sont sains. Sans leader (NOSPACE), l'email INV-170 de chaque nœud le dit.
 
-Variables communes (sur NODE3 ; `nodeN-…-1` sur nodeN) :
+Variables communes (sur OVH ; `nodeN-…-1` sur nodeN) :
 ```bash
-E="docker exec node3-etcd-1 etcdctl"
-ALL="--endpoints=http://10.99.0.2:2379,http://10.99.0.3:2379,http://10.99.0.1:2379"   # node1, node2, node3
-P="docker exec node3-patroni-1 patronictl -c /etc/patroni/patroni.yml"
+E="docker exec node1-etcd-1 etcdctl"
+ALL="--endpoints=http://10.99.0.1:2379,http://10.99.0.6:2379,http://10.99.0.7:2379"   # node1, node6, node7
+P="docker exec node1-patroni-1 patronictl -c /etc/patroni/patroni.yml"
 $E $ALL endpoint status -w table   # DB SIZE, IS LEADER, ERRORS (alarm:NOSPACE)
 $E $ALL endpoint health            # 3 sains
 $E $ALL alarm list                 # vide attendu
@@ -990,14 +1011,14 @@ Ne pas répéter `--endpoints` (les valeurs s'ajoutent) : `$E $ALL` ou `$E --end
 etcd ne lit ces variables qu'au démarrage : il faut **recréer** son conteneur sur chaque voteur. **Le CD ne le garantit pas.** Sur un voteur, `start-prod-node.sh --pull` (lancé par le canary) fait `docker compose up -d` de tous les services, ce qui recrée etcd si sa configuration a changé. Mais il ne passe que quand l'image `:stable` change, et il lit le `docker-compose.yml` du checkout `/opt/alarm`, mis à jour à part par `alarm-host-sync` (INV-141) : rien ne garantit que ce checkout est à jour quand le canary passe. D'où la recréation à la main, **un voteur à la fois, jamais deux** (2 sur 3 pendant la recréation, marge 0, INV-090), les deux followers etcd d'abord, le leader etcd en dernier. Seul etcd est recréé (`--no-deps`) : Patroni et le backend ne bougent pas, aucune bascule Patroni (INV-187).
 
 ```bash
-# 0. NODE3 : CD et panne contrôlée en pause
+# 0. OVH : CD et panne contrôlée en pause
 systemctl is-active alarm-chaos.timer                    # noter : à relancer à la fin seulement s'il était actif
 sudo systemctl stop alarm-cd-orchestrate.timer alarm-chaos.timer
 systemctl is-active alarm-cd-orchestrate.service         # « inactive » (sinon attendre la fin du passage)
 $E $ALL endpoint status -w table                         # IS LEADER : ce voteur passe en dernier
 $E $ALL endpoint health && $P list                       # 3 sains, un leader, replicas streaming
 
-# 1. Sur la machine du voteur (onsite-1 = node1, onsite-2 = node2, NODE3 = node3), N = son numéro
+# 1. Sur la machine du voteur (OVH = node1, onsite-1 = node6, onsite-2 = node7), N = son numéro
 cd /opt/alarm
 grep -c ETCD_AUTO_COMPACTION docker-compose.yml          # 2 ; sinon checkout pas à jour (git log -1) : attendre alarm-host-sync
 docker inspect nodeN-etcd-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep AUTO_COMPACTION
@@ -1008,10 +1029,10 @@ docker inspect -f '{{.State.Health.Status}}' nodeN-etcd-1   # répéter jusqu'à
 docker logs --since 5m nodeN-etcd-1 2>&1 | grep -o '"auto-compaction-[a-z]*":"[^"]*"' | sort -u
 #   "auto-compaction-mode":"periodic", "auto-compaction-retention":"1h0m0s"
 
-# 2. NODE3, avant le voteur suivant
+# 2. OVH, avant le voteur suivant
 $E $ALL endpoint health && $P list                       # 3 sains, un leader, replicas streaming
 
-# 3. Après les 3 voteurs (NODE3)
+# 3. Après les 3 voteurs (OVH)
 sudo systemctl start alarm-cd-orchestrate.timer          # + alarm-chaos.timer s'il était actif à l'étape 0
 ```
 Vérifier aussi, sur chaque nœud après le déploiement de cette version, que le backend a reçu les voteurs : `docker exec nodeN-backend-1 printenv ETCD_HOSTS` (vide → la surveillance est sautée sur ce nœud jusqu'à sa prochaine recréation ; pour la forcer : `docker compose --env-file .env.prod.nodeN -p nodeN up -d --no-deps backend`, secrets sourcés, Patroni intact). Une heure après, la compaction a tourné : `docker logs nodeN-etcd-1 2>&1 | grep -c "finished scheduled compaction"` ≥ 1.
@@ -1075,6 +1096,8 @@ Pour considérer Phase 3 « livrée », tous ces points doivent être verts :
 
 ## 11. Annexe — Vue d'ensemble du flux de déploiement nominal
 
+> Flux du design V1 (3 nœuds, numérotation d'avant le 2026-12-18 : node3 = OVH, node1 = onsite-1). Aujourd'hui : ordre `1 5 4 3 2 7 6` (§4), email « déploiement complet » sur le `canary_promoted` portant `"chain_end": true` (§6).
+
 ```
 [1] Dev pousse sur master
    → workflow build.yml lance
@@ -1090,15 +1113,15 @@ Pour considérer Phase 3 « livrée », tous ces points doivent être verts :
    → INSERT deployment_events (kind=manual_override, status=success, actor=<github_user>)
    → email "promu :stable"
 
-[4] Sur NODE3 (10.99.0.1), le timer alarm-cd-pull.timer fire à T+0 à T+5min
+[4] Sur OVH (10.99.0.1), le timer alarm-cd-pull.timer fire à T+0 à T+5min
    → détecte digest distant != local
    → docker pull
    → INSERT deployment_events (kind=pull, status=success, node=node3)
 
    (idem onsite-2, onsite-1 — les 3 nœuds ont la nouvelle image LOCALE en cache, sans encore l'utiliser)
 
-[5] Orchestrateur (sur NODE3) déclenche canary étape 1
-   → switchover Patroni si NODE3 est primary
+[5] Orchestrateur (sur OVH) déclenche canary étape 1
+   → switchover Patroni si OVH est primary
    → start-prod-node.sh 3 (avec IMAGE_TAG=stable)
    → INSERT deployment_events (kind=canary_start, node=node3)
    → soak 10 min, monitoring critères §4
@@ -1137,7 +1160,7 @@ Pour considérer Phase 3 « livrée », tous ces points doivent être verts :
         → workflow build.yml push :sha-fix01 sur GHCR
         → :stable reste sur l'ancien sha (cassé)
 
-[T+20] 03h32 — détecteur emergency sur NODE3 cloud, tour 60 s
+[T+20] 03h32 — détecteur emergency sur OVH, tour 60 s
         → check les 6 conditions (cf §7 mode urgence)
         → toutes vraies : service KO depuis 20 min, PR bot fraîche, CI verte, etc.
         → INSERT deployment_events (kind='emergency_promote')
@@ -1145,10 +1168,10 @@ Pour considérer Phase 3 « livrée », tous ces points doivent être verts :
         → email URGENCE direction technique
 
 [T+21] 03h33 — pull immédiat sur les 3 nœuds (skip timer normal)
-        → canary express : NODE3 (toujours up, sinon pas de détecteur)
+        → canary express : OVH (toujours up, sinon pas de détecteur)
         → soak 3 min uniquement (vs 10 min normal)
 
-[T+24] 03h36 — NODE3 vert, propage vers onsite-2
+[T+24] 03h36 — OVH vert, propage vers onsite-2
         → soak 3 min
 
 [T+27] 03h39 — onsite-2 vert, propage vers onsite-1
@@ -1174,17 +1197,18 @@ Dans ce flux, on a remplacé 8 h de service KO + nuit blanche pour l'humain par 
 - **2026-05-10** — ajout du **mode urgence** §7 (auto-promo bot conditionnelle si service mesurablement cassé). Issu d'une question utilisateur sur le cas « panne nocturne, bot fix, personne pour valider ». Design : balance bénéfice/risque qui s'inverse quand le statu quo est déjà KO. Voir §11 Annexe bis pour le flux. Q7.5/7.6/7.7 ajoutées.
 - **2026-05-10 (suite)** — durcissement mode urgence pour exclure les pannes réseau : ajout **Cond 0 préfiltre réseau** (Internet + mesh WG + GitHub joignables avant tout jugement applicatif), refonte **Cond 1** en **vue cross-nœud avec vote majoritaire 2/3** via nouvel endpoint `/api/system/peer-health`. Distinction explicite 503-explicite vs timeout/refused (réseau-like). Triggers 1b/1c durcis : ne déclenchent que si etcd/Postgres répondent et reportent eux-mêmes l'état dégradé, jamais sur leur silence. Q7.8/7.9/7.10 ajoutées.
 - **2026-05-10 (final)** — décision tranchée après 2 rounds d'avocat du diable (mode urgence puis stratégie self-healing alternative). Self-healing **rejeté** (action sans diagnostic, code non-validé, pas de baseline, ROI faible vs SMS-réveil). Mode urgence **retenu** avec : (a) filet de sécurité explicite = suite de tests (tier 1.5 mutation 100 % bloquant), (b) fallback opérateur hors-bande = appel téléphonique vers admin, (c) section "Risques acceptés" formalisant les 4 risques pris en connaissance de cause. La complexité de Cond 0 + vote majoritaire est conservée parce qu'elle protège contre un faux positif net (pannes réseau), distinct des risques liés au bot lui-même.
-- **2026-05-22** — **CD V1.5 livré (PR 9 §8)** : `scripts/alarm-cd-orchestrate.sh` + units systemd `alarm-cd-orchestrate.{service,timer}` chaînent automatiquement `alarm-cd-canary.sh` pour les 3 nœuds dans l'ordre §4. Idempotence par state file + cooldown 1 h post-fail. Patch couplé sur `alarm-cd-canary.sh` (check du container en cours d'exécution, pas seulement du cache vs registry — sinon no-op silencieux après pull-timer). Timer `alarm-cd-orchestrate.timer` livré **disable**, à activer explicitement par l'opérateur après 5 cycles canary manuels validés (`sudo systemctl enable --now alarm-cd-orchestrate.timer` sur NODE3). Sudoers `infra/onsite/sudoers/alarm-cd` étendu en miroir (`ALARM_CD_INSTALL`, `ALARM_CD_SYSTEMCTL`, `ALARM_CD_JOURNAL`). Smoke test `cd-install-smoke.yml` étend le job au nouvel orchestrateur (RuntimeDirectory/StateDirectory/EnvironmentFile présents, timer disable par défaut, pas de Permission denied, pas de duplication logs).
-- **2026-05-22 (vérif live)** — état prod inspecté par SSH avant merge de PR 9. **Constat** : les 3 nœuds tournent `:stable` sha-de1131ac (promu 2026-05-19) depuis 3 jours, `alarm-cd-pull.timer` enabled + active partout, cluster Patroni sain (leader `node1`=onsite-1, replicas sync lag=0). **Pré-requis SSH-from-NODE3 manquants** : (a) `ufw` onsite n'autorise SSH que depuis LAN 172.16.0.0/16 — ajouter règle `from 10.99.0.0/24` ; (b) `/home/alarm/.ssh/` sur NODE3 n'a pas de keypair outbound ; (c) sshd NODE3 écoute `Port 50922` (adaptation cloud), nécessite `~/.ssh/config` pour le self-loop canary `--node 3`. Ces 3 prérequis ajoutés au runbook §9bis. Sans eux, l'orchestrate `Preflight SSH` exit 1 proprement (pas de risque de chaîne incomplète).
-- **2026-10-27** — **5 nœuds** : ajout de node4 (alarm-1, 10.99.0.4) et node5 (alarm-2, 10.99.0.5), **non votants** etcd (Patroni + backend, pas d'etcd local). Ordre canary §4 `(3 5 4 2 1)`. `alarm-cd-canary.sh`, `alarm-cd-rollback.sh` et `start-prod-node.sh` acceptent les nœuds 1 à 5. Pour 4/5, ils lancent `up --no-deps patroni backend`. Le preflight SSH de l'orchestrateur couvre les 5 IP : n'installer cette version sur NODE3 qu'une fois node4/5 en service.
-- **2026-11-05** — **7 nœuds** : node6 (alarm-3, 10.99.0.6) et node7 (alarm-4, 10.99.0.7), **non votants**, futurs nœuds d'Izeron (affichés Izeron, physiquement à Beaufort jusqu'au déménagement). Ordre canary §4 `(3 7 6 5 4 2 1)`. `alarm-cd-canary.sh`, `alarm-cd-rollback.sh`, `alarm-cd-orchestrate.sh`, `alarm-chaos.sh`, `start-prod-node.sh` acceptent node6/node7 : **réinstaller à la main sur NODE3** les scripts posés en `/usr/local/bin` (§9bis, §9ter). Web : `machine · nœud` et badge « bientôt obsolète » (onsite-1/onsite-2), INV-161.
+- **2026-05-22** — **CD V1.5 livré (PR 9 §8)** : `scripts/alarm-cd-orchestrate.sh` + units systemd `alarm-cd-orchestrate.{service,timer}` chaînent automatiquement `alarm-cd-canary.sh` pour les 3 nœuds dans l'ordre §4. Idempotence par state file + cooldown 1 h post-fail. Patch couplé sur `alarm-cd-canary.sh` (check du container en cours d'exécution, pas seulement du cache vs registry — sinon no-op silencieux après pull-timer). Timer `alarm-cd-orchestrate.timer` livré **disable**, à activer explicitement par l'opérateur après 5 cycles canary manuels validés (`sudo systemctl enable --now alarm-cd-orchestrate.timer` sur OVH). Sudoers `infra/onsite/sudoers/alarm-cd` étendu en miroir (`ALARM_CD_INSTALL`, `ALARM_CD_SYSTEMCTL`, `ALARM_CD_JOURNAL`). Smoke test `cd-install-smoke.yml` étend le job au nouvel orchestrateur (RuntimeDirectory/StateDirectory/EnvironmentFile présents, timer disable par défaut, pas de Permission denied, pas de duplication logs).
+- **2026-05-22 (vérif live)** — état prod inspecté par SSH avant merge de PR 9. **Constat** : les 3 nœuds tournent `:stable` sha-de1131ac (promu 2026-05-19) depuis 3 jours, `alarm-cd-pull.timer` enabled + active partout, cluster Patroni sain (leader `node1`=onsite-1, replicas sync lag=0). **Pré-requis SSH-from-OVH manquants** : (a) `ufw` onsite n'autorise SSH que depuis LAN 172.16.0.0/16 — ajouter règle `from 10.99.0.0/24` ; (b) `/home/alarm/.ssh/` sur OVH n'a pas de keypair outbound ; (c) sshd OVH écoute `Port 50922` (adaptation cloud), nécessite `~/.ssh/config` pour le self-loop canary `--node 3`. Ces 3 prérequis ajoutés au runbook §9bis. Sans eux, l'orchestrate `Preflight SSH` exit 1 proprement (pas de risque de chaîne incomplète).
+- **2026-10-27** — **5 nœuds** : ajout de node4 (alarm-1, 10.99.0.4) et node5 (alarm-2, 10.99.0.5), **non votants** etcd (Patroni + backend, pas d'etcd local). Ordre canary §4 `(3 5 4 2 1)`. `alarm-cd-canary.sh`, `alarm-cd-rollback.sh` et `start-prod-node.sh` acceptent les nœuds 1 à 5. Pour 4/5, ils lancent `up --no-deps patroni backend`. Le preflight SSH de l'orchestrateur couvre les 5 IP : n'installer cette version sur OVH qu'une fois node4/5 en service.
+- **2026-11-05** — **7 nœuds** : node6 (alarm-3, 10.99.0.6) et node7 (alarm-4, 10.99.0.7), **non votants**, futurs nœuds d'Izeron (affichés Izeron, physiquement à Beaufort jusqu'au déménagement). Ordre canary §4 `(3 7 6 5 4 2 1)`. `alarm-cd-canary.sh`, `alarm-cd-rollback.sh`, `alarm-cd-orchestrate.sh`, `alarm-chaos.sh`, `start-prod-node.sh` acceptent node6/node7 : **réinstaller à la main sur OVH** les scripts posés en `/usr/local/bin` (§9bis, §9ter). Web : `machine · nœud` et badge « bientôt obsolète » (onsite-1/onsite-2), INV-161.
 - **2026-10-29** — **Déploiement indépendant par site** (§4, INV-167) après l'incident node4/5 hors ligne 2 jours (préflight `exit 1` → aucun déploiement, 4 versions bloquées). État par nœud `node<N>.digest`, nœud injoignable reporté sans bloquer les autres ni déclencher de cooldown (outcome `partial`), votants redémarrés seulement si les 3 répondent. Remplace la consigne du 2026-10-27 ci-dessus.
-- **2026-10-30** — **Panne contrôlée** (§9ter, INV-176..179) : `scripts/alarm-chaos.sh` + `alarm-chaos.{service,timer}` sur NODE3 (manuel, désactivé), API `/api/chaos` + `/internal/chaos/*`, carte « Panne contrôlée » dans l'onglet Tests. Verrou de l'orchestrateur déplacé de `/run/alarm-cd-orchestrate/lock` vers `/var/lib/alarm/cd/orchestrate.lock` pour être partagé avec le runner.
+- **2026-10-30** — **Panne contrôlée** (§9ter, INV-176..179) : `scripts/alarm-chaos.sh` + `alarm-chaos.{service,timer}` sur OVH (manuel, désactivé), API `/api/chaos` + `/internal/chaos/*`, carte « Panne contrôlée » dans l'onglet Tests. Verrou de l'orchestrateur déplacé de `/run/alarm-cd-orchestrate/lock` vers `/var/lib/alarm/cd/orchestrate.lock` pour être partagé avec le runner.
 - **2026-10-30 (suite)** — **Coupure réseau** (§9ter, INV-177/178 étendus) : mode `netcut` du runner, helper root `scripts/alarm-chaos-net.sh` → `/usr/local/bin/alarm-chaos-net` (timer systemd de restauration armé sur la cible avant la coupure), alias sudoers `ALARM_CHAOS`. `infra/onsite/install.sh` pose désormais la sudoers `alarm-cd` (après `visudo -c -q -f`) et le helper : plus de pose à la main (§3.3 de PROVISIONING_ONSITE). Coupure d'OVH refusée en V1.
 - **2026-11-06** — **Configuration dynamique Patroni** (§9quater, INV-188) : valeurs attendues, lecture et modification (`show-config`, `edit-config`, reload ou redémarrage) ; incident `archive_timeout '10'` sans archivage (~6 Go/h de WAL), corrigé à chaud ; contrôle quotidien `patroni_archive` dans `alarm-node-check`.
-- **2026-11-09** — **Sauvegardes de la base** (§9quinquies, INV-191, décision du propriétaire) : `scripts/alarm-db-backup.sh` + `alarm-db-backup.{service,timer}` (chaque nuit : `pg_dump -Fc` depuis un replica sain, sinon le leader, vérifié, 14 jours sur NODE3, copie sur alarm-1) et `alarm-db-restore-test.{service,timer}` (chaque mois : restauration dans un conteneur jetable) sur NODE3, posés à la main ; échec → email (`send-alert-email.py`) ; contrôle `sauvegarde_base` sur alarm-1 (INV-186) ; procédure de restauration à côté puis échange de noms. Pas de chiffrement (justifié §9quinquies). pgBackRest reste un projet ultérieur.
-- **2026-11-09** — **Version annoncée ~10 min après le merge au lieu d'~1 h** (choix du propriétaire : l'app attend toujours que le serveur annonce la version, INV-ANDROID-705 ; c'est le pipeline qui accélère). Mesure release 1.9.5 : merge PR #321 14:37:03Z, CD Build fini 14:37:32Z, puis ~35 min de CI master avant `:stable`, pull 5 min, tick orchestrateur 15 min ± 2. (1) **Promotion immédiate** d'un commit au même arbre que sa PR verte (§2, INV-190, `.github/scripts/promote_decision.py`), garde anti-retour-arrière de `:stable` ; (2) **tick orchestrateur 2 min** (gigue 30 s), no-op sans verrou ni réseau ni log (§4, INV-167) ; pull gardé à 5 min (§3). **Réinstaller à la main `alarm-cd-orchestrate.{sh,service,timer}` sur NODE3** (§9bis).
-- **2026-11-12** — **Rattrapage de la copie des sauvegardes sur alarm-1** (§9quinquies, INV-191, demande du propriétaire) après alarm-1 éteint 2 jours (copies du 11-11 et du 11-12 jamais arrivées, recopiées à la main) : chaque nuit, `alarm-db-backup` copie toutes les sauvegardes locales absentes d'alarm-1, la plus ancienne d'abord. **Réinstaller à la main sur NODE3** : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git pull --ff-only && sudo install -m 755 scripts/alarm-db-backup.sh /usr/local/bin/alarm-db-backup'`.
+- **2026-11-09** — **Sauvegardes de la base** (§9quinquies, INV-191, décision du propriétaire) : `scripts/alarm-db-backup.sh` + `alarm-db-backup.{service,timer}` (chaque nuit : `pg_dump -Fc` depuis un replica sain, sinon le leader, vérifié, 14 jours sur OVH, copie sur alarm-1) et `alarm-db-restore-test.{service,timer}` (chaque mois : restauration dans un conteneur jetable) sur OVH, posés à la main ; échec → email (`send-alert-email.py`) ; contrôle `sauvegarde_base` sur alarm-1 (INV-186) ; procédure de restauration à côté puis échange de noms. Pas de chiffrement (justifié §9quinquies). pgBackRest reste un projet ultérieur.
+- **2026-11-09** — **Version annoncée ~10 min après le merge au lieu d'~1 h** (choix du propriétaire : l'app attend toujours que le serveur annonce la version, INV-ANDROID-705 ; c'est le pipeline qui accélère). Mesure release 1.9.5 : merge PR #321 14:37:03Z, CD Build fini 14:37:32Z, puis ~35 min de CI master avant `:stable`, pull 5 min, tick orchestrateur 15 min ± 2. (1) **Promotion immédiate** d'un commit au même arbre que sa PR verte (§2, INV-190, `.github/scripts/promote_decision.py`), garde anti-retour-arrière de `:stable` ; (2) **tick orchestrateur 2 min** (gigue 30 s), no-op sans verrou ni réseau ni log (§4, INV-167) ; pull gardé à 5 min (§3). **Réinstaller à la main `alarm-cd-orchestrate.{sh,service,timer}` sur OVH** (§9bis).
+- **2026-11-12** — **Rattrapage de la copie des sauvegardes sur alarm-1** (§9quinquies, INV-191, demande du propriétaire) après alarm-1 éteint 2 jours (copies du 11-11 et du 11-12 jamais arrivées, recopiées à la main) : chaque nuit, `alarm-db-backup` copie toutes les sauvegardes locales absentes d'alarm-1, la plus ancienne d'abord. **Réinstaller à la main sur OVH** : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git pull --ff-only && sudo install -m 755 scripts/alarm-db-backup.sh /usr/local/bin/alarm-db-backup'`.
 - **2026-11-13** — **etcd : compaction automatique et surveillance de la base** (§9sexies, INV-196, demande du propriétaire) après le constat de ~1716 Mo par voteur (révision 4,69 M, aucune compaction ; quota 2 Gio) : `ETCD_AUTO_COMPACTION_MODE=periodic` / `RETENTION=1h` sur le service `etcd`, email du leader quand une base atteint 1024 Mo ou qu'une alarme NOSPACE est active. **Recréer etcd à la main, un voteur à la fois** (le CD ne le garantit pas) ; procédure de compaction et de défragmentation à la main.
-- **2026-11-13** — **Un backend primary après chaque bascule et chaque redémarrage** (§4, INV-197, demande du propriétaire) après ~18 min sans écriture (bascule de node3 vers node1, encore sur l'ancienne image). Canary : attente 60 s d'un backend primary, sinon seconde bascule, arrêt du passage (exit 2) et email par `send-alert-email.py` ; jamais de redémarrage sans primary ; logs du backend sauvés avant chaque recréation (`/var/lib/alarm/cd/logs`, 10 gardés). Orchestrateur : leader Patroni avant-dernier, nœuds reportés comptés dans `--pending`. Suggestion `logging_collector` (§9quater), non appliquée. **Réinstaller à la main sur NODE3**, hors d'un passage en cours (`systemctl is-active alarm-cd-orchestrate.service` → `inactive`) : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git pull --ff-only && sudo install -m 755 scripts/alarm-cd-orchestrate.sh /usr/local/bin/alarm-cd-orchestrate && sudo install -m 755 scripts/alarm-cd-canary.sh /usr/local/bin/alarm-cd-canary.sh && test -x /opt/alarm/send-alert-email.py && echo "Test de la voie d alerte du CD" | /opt/alarm/send-alert-email.py "[ALARME-MURGAT] Test alerte CD (NODE3)"'`.
-- **2026-11-13** — **NODE3 mis à jour par `alarm-host-sync`** (INV-141 étendu, décision du propriétaire) après le constat d'`/opt/alarm` figé au 27/10 sur NODE3 (97 commits). Drop-in `alarm-host-sync.service.d/node3.conf` (`HOST_INSTALLER=infra/node3/install.sh`) : checkout au commit promu, puis seuls les fichiers de NODE3 qui ont changé (orchestrateur, canary, rollback, `alarm-cd-pull`, `alarm-db-backup`, `send-alert-email.py`, leurs units, `alarm-host-sync`) ; jamais la pile modem ni la sudoers du site. `--auto` ne démarre jamais un timer arrêté (maintenance) et ne relance qu'un timer actif dont l'unit a changé. Verrou de l'orchestrateur pris avant le checkout : jamais pendant un passage CD ni un test de panne. **Fin des « réinstaller à la main sur NODE3 »** pour ces fichiers ; `alarm-chaos` reste manuel. Bootstrap, une fois, après le merge : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git fetch -q origin && git checkout -q --detach origin/master && sudo bash infra/node3/install.sh && sudo systemctl start alarm-host-sync.service'`.
+- **2026-11-13** — **Un backend primary après chaque bascule et chaque redémarrage** (§4, INV-197, demande du propriétaire) après ~18 min sans écriture (bascule de node3 vers node1, encore sur l'ancienne image). Canary : attente 60 s d'un backend primary, sinon seconde bascule, arrêt du passage (exit 2) et email par `send-alert-email.py` ; jamais de redémarrage sans primary ; logs du backend sauvés avant chaque recréation (`/var/lib/alarm/cd/logs`, 10 gardés). Orchestrateur : leader Patroni avant-dernier, nœuds reportés comptés dans `--pending`. Suggestion `logging_collector` (§9quater), non appliquée. **Réinstaller à la main sur OVH**, hors d'un passage en cours (`systemctl is-active alarm-cd-orchestrate.service` → `inactive`) : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git pull --ff-only && sudo install -m 755 scripts/alarm-cd-orchestrate.sh /usr/local/bin/alarm-cd-orchestrate && sudo install -m 755 scripts/alarm-cd-canary.sh /usr/local/bin/alarm-cd-canary.sh && test -x /opt/alarm/send-alert-email.py && echo "Test de la voie d alerte du CD" | /opt/alarm/send-alert-email.py "[ALARME-MURGAT] Test alerte CD (OVH)"'`.
+- **2026-11-13** — **OVH mis à jour par `alarm-host-sync`** (INV-141 étendu, décision du propriétaire) après le constat d'`/opt/alarm` figé au 27/10 sur OVH (97 commits). Drop-in `alarm-host-sync.service.d/node3.conf` (`HOST_INSTALLER=infra/node3/install.sh`) : checkout au commit promu, puis seuls les fichiers d'OVH qui ont changé (orchestrateur, canary, rollback, `alarm-cd-pull`, `alarm-db-backup`, `send-alert-email.py`, leurs units, `alarm-host-sync`) ; jamais la pile modem ni la sudoers du site. `--auto` ne démarre jamais un timer arrêté (maintenance) et ne relance qu'un timer actif dont l'unit a changé. Verrou de l'orchestrateur pris avant le checkout : jamais pendant un passage CD ni un test de panne. **Fin des « réinstaller à la main sur OVH »** pour ces fichiers ; `alarm-chaos` reste manuel. Bootstrap, une fois, après le merge : `ssh -p 50922 -i ~/.ssh/alarm_node3 alarm@51.210.105.102 'cd /opt/alarm && git fetch -q origin && git checkout -q --detach origin/master && sudo bash infra/node3/install.sh && sudo systemctl start alarm-host-sync.service'`.
+- **2026-12-18** — **Renumérotation : nœud N = `10.99.0.N`** (décision du propriétaire du 2026-12-17, table en tête de document). OVH = node1, alarm-1 à alarm-4 = node2 à node5, onsite-1/2 = node6/node7 ; voteurs etcd node1, node6, node7. `NODES_ORDER=(1 5 4 3 2 7 6)` (mêmes machines, même ordre). Rôle de voteur lu dans `ETCD_INITIAL_CLUSTER` des `.env.prod.nodeN` (plus de règle sur le numéro : `^[4-7]$`, `VOTERS=(1 2 3)`, `case` du rollback) ; IP = `10.99.0.N` partout (plus de table `NODE_IP` ni `NODE_SITE`). Fin de chaîne : `--chain-end` passé par l'orchestrateur au canary du dernier nœud (node6), `"chain_end": true` dans son `canary_promoted`, seul déclencheur de l'email « Déploiement complet » (le backend ne teste plus `node1`). `infra/node3/` renommé `infra/node1/` (drop-in `node1.conf` ; `install.sh` supprime l'ancien `node3.conf`), `21-wireguard-node3.sh` renommé `21-wireguard-node1.sh`. Cluster dev/CI (`.env.node1..3`) inchangé.

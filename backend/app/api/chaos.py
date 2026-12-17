@@ -1,4 +1,4 @@
-"""INV-176..179 : panne controlee — demandes de l'onglet Tests, executees par scripts/alarm-chaos.sh (NODE3).
+"""INV-176..179 : panne controlee — demandes de l'onglet Tests, executees par scripts/alarm-chaos.sh (OVH).
 
 - POST / GET / DELETE /api/chaos : admin (les ecritures web sont relayees au leader par replica_proxy).
 - GET /internal/chaos/next, POST /internal/chaos/{id}/events : runner, cle passerelle, leader seul
@@ -30,7 +30,7 @@ ALARM_BUSY = ("active", "escalated", "acknowledged")
 
 
 class ChaosIn(BaseModel):
-    nodes: str  # "node4,node5" ou "site:beaufort"
+    nodes: str  # "node2,node3" ou "site:beaufort"
     mode: Literal["stop", "netcut"] = "stop"  # netcut : coupure du tunnel wg0 du noeud (helper root alarm-chaos-net)
     minutes: int
 

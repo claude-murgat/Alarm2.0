@@ -3,7 +3,7 @@
 # Runner de la panne controlee (INV-176..179, docs/CD_DESIGN.md §9ter) : wrapper
 # systemd pour /usr/local/bin/alarm-chaos. Copie de alarm-cd-orchestrate.service.
 #
-# DEPLOIEMENT : uniquement sur NODE3 cloud (le seul noeud qui voit les 5 cibles
+# DEPLOIEMENT : uniquement sur OVH (le seul noeud qui voit les 7 cibles
 # via le mesh WG), a la main comme l'orchestrateur — PAS pose par install.sh.
 #
 # ACTIVATION : livre **disable** par defaut. L'operateur l'active explicitement :

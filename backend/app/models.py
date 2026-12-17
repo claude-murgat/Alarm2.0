@@ -202,7 +202,7 @@ class DeploymentEvent(Base):
     Patroni (table dans la même DB `alarm_db`), cohérent avec INV-100 audit_events.
 
     Inséré par :
-    - L'orchestrateur canary sur NODE3 (cf PR 5/6) via POST /api/deployments/events
+    - L'orchestrateur canary sur OVH (cf PR 5/6) via POST /api/deployments/events
       avec X-Gateway-Key.
     - Le workflow promote-stable (cf PR 7) après re-tag GHCR.
 
@@ -284,7 +284,7 @@ class RefreshToken(Base):
 
 class ChaosRequest(Base):
     """INV-176..179 : panne controlee demandee depuis l'onglet Tests (POST /api/chaos) et
-    executee par scripts/alarm-chaos.sh sur NODE3 (GET /internal/chaos/next, POST .../events).
+    executee par scripts/alarm-chaos.sh sur OVH (GET /internal/chaos/next, POST .../events).
 
     status : pending (en attente du runner) -> claimed (reclamee, garde-fous rejoues) -> running
     (conteneurs arretes) -> restored | failed ; cancelled (DELETE sur une pending). DELETE sur une
@@ -297,7 +297,7 @@ class ChaosRequest(Base):
     id = Column(Integer, primary_key=True, index=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     requested_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    nodes = Column(String, nullable=False)  # "node4,node5"
+    nodes = Column(String, nullable=False)  # "node2,node3"
     mode = Column(String, nullable=False)  # stop | netcut
     minutes = Column(Integer, nullable=False)
     status = Column(String, nullable=False, default="pending")

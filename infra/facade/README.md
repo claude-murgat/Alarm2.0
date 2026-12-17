@@ -33,7 +33,7 @@ Le VPS fait suivre le trafic **entre tous ses clients** (`PostUp` iptables `FORW
 D'où **aucune règle ufw sur `wg1`** côté nœud : `ufw allow in on wg1` ouvrait SSH et le reste aux
 clients `.2` à `.4`. Le backend reste joignable : Docker publie `8000` sur `0.0.0.0`.
 
-NODE3 n'a pas de `wg1` : il est membre par son IP publique `51.210.105.102`.
+OVH (node1) n'a pas de `wg1` : il est membre par son IP publique `51.210.105.102`.
 
 ## Avant toute modification sur le VPS : sauvegarde
 

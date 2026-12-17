@@ -34,7 +34,7 @@ router = APIRouter(prefix="/api/deployments", tags=["deployments"])
 # ---------------------------------------------------------------------------
 
 def _check_gateway_key(x_gateway_key: Optional[str] = Header(None)):
-    """Auth pour l'orchestrateur CD (sur NODE3). Même mécanisme que SMS/Calls."""
+    """Auth pour l'orchestrateur CD (sur OVH). Même mécanisme que SMS/Calls."""
     expected = os.getenv("GATEWAY_KEY", "")
     if not expected or x_gateway_key != expected:
         raise HTTPException(
@@ -62,7 +62,7 @@ _ALLOWED_STATUS = {"success", "failure", "in_progress"}
 
 
 class DeploymentEventIn(BaseModel):
-    node: str = Field(..., description="node1 | node2 | node3")
+    node: str = Field(..., description="node1 .. node7")
     image: str = Field(..., description="alarm-backend | alarm-patroni")
     kind: str
     from_digest: Optional[str] = None
@@ -134,8 +134,8 @@ def insert_event(
 
     # Hook notification email (cf §6 doc).
     # Envoyes uniquement pour les events significatifs : rollback, abort,
-    # emergency_promote, et canary_promoted sur node1 (= deploiement complet
-    # termine, dernier noeud de l'ordre canary NODE3 -> onsite-2 -> onsite-1).
+    # emergency_promote, et le canary_promoted de fin de chaine (details.chain_end,
+    # pose par l'orchestrateur sur le dernier noeud de NODES_ORDER, INV-204).
     # Les pull/canary_start intermediaires sont silencieux pour eviter le bruit.
     _maybe_send_email(row, db)
 
@@ -159,8 +159,9 @@ def _maybe_send_email(event: DeploymentEvent, db: Session) -> None:
     le proprietaire doit avoir configure son email de contact).
     """
     should_send = event.kind in _EMAIL_TRIGGER_KINDS
-    # canary_promoted UNIQUEMENT pour node1 = fin de la sequence canary 3 -> 2 -> 1
-    if event.kind == "canary_promoted" and event.node == "node1":
+    # canary_promoted UNIQUEMENT en fin de chaine (INV-204) : l'orchestrateur le dit (--chain-end du canary sur le
+    # dernier noeud de NODES_ORDER), aucun nom de noeud ici.
+    if event.kind == "canary_promoted" and json.loads(event.details or "{}").get("chain_end") is True:
         should_send = True
 
     if not should_send:

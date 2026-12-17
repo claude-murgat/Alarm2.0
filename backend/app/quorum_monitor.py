@@ -696,7 +696,7 @@ def _run_node_down_check(now: datetime) -> None:
             return
         alert_email = _get_alert_email(db)
 
-        def label(name):  # « alarm-2 · node5 (Beaufort) », comme l'onglet Cluster (INV-161)
+        def label(name):  # « alarm-2 · node3 (Beaufort) », comme l'onglet Cluster (INV-161)
             return f"{machines.get(name, name)} · {name} ({group_of(locations.get(name), False)})"
         leader = label(next(m["name"] for m in cluster["members"] if m.get("role") == "leader"))
         for name, since, problem in down:

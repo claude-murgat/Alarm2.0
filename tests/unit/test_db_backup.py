@@ -372,7 +372,7 @@ def test_nothing_to_dump_alerts(h, case):
         (h / "api_down").write_text(" ".join(IP.values()))
     if case == "sans_leader":  # leader perdu : plus personne ne diffuse
         (h / "cluster.json").write_text(cluster(node6={"role": "replica", "state": "stopped"},
-                                                **{f"node{n}": {"state": "running"} for n in range(2, 8)}))
+                                                **{f"node{n}": {"state": "running"} for n in (1, 2, 3, 4, 5, 7)}))
     rc, err = run(h, password=None if case == "sans_mot_de_passe" else PASSWORD)
     assert rc == 1, err
     assert dumps(h / "backup") == []

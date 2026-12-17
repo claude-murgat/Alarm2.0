@@ -4,7 +4,7 @@
 #
 # Couvre :
 #   - alarm-cd-pull.{service,timer,sh}            : sur les 3 noeuds (V1 PR 3)
-#   - alarm-cd-orchestrate.{service,timer,sh}     : sur NODE3 uniquement (V1.5 PR 9)
+#   - alarm-cd-orchestrate.{service,timer,sh}     : sur OVH uniquement (V1.5 PR 9)
 #   - infra/onsite/sudoers/alarm-cd               : NOPASSWD chirurgical
 #   - alarm-chaos.{service,timer,sh} + alarm-chaos-net : panne controlee (INV-176..179)
 #   - infra/onsite/install.sh complet + vraie passerelle sur une machine sans modem ni
@@ -160,7 +160,7 @@ jobs:
           }
 
       - name: Regression — pas de duplication des logs dans le journal
-        # Bug observe sur NODE3 le 2026-05-12 : chaque ligne `[alarm-cd-pull] ...`
+        # Bug observe sur OVH le 2026-05-12 : chaque ligne `[alarm-cd-pull] ...`
         # apparaissait 2 fois dans `journalctl -u alarm-cd-pull` parce que log()
         # ecrivait sur stderr (-> StandardError=journal capture) ET appelait
         # `logger -t alarm-cd-pull` (-> syslog -> journal avec le meme tag).
@@ -182,7 +182,7 @@ jobs:
           fi
 
       - name: Regression — get_local_digest tolere image absente (set -euo pipefail)
-        # Bug observe en prod NODE3 le 2026-05-12 : si :stable existe distant
+        # Bug observe en prod OVH le 2026-05-12 : si :stable existe distant
         # mais pas en cache local (cas du premier pull jamais sur un noeud),
         # le script alarm-cd-pull exit 1 silencieux sur la pipe
         # `docker image inspect ... | sed`, parce que :
@@ -223,7 +223,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup user alarm (simulant NODE3 cloud)
+      - name: Setup user alarm (simulant OVH)
         run: |
           sudo useradd -r -m -s /bin/bash alarm
           sudo usermod -aG docker alarm
@@ -350,7 +350,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke-install-chaos:
-    # INV-176..179 : runner de panne controlee (NODE3, a la main comme l'orchestrateur).
+    # INV-176..179 : runner de panne controlee (OVH, a la main comme l'orchestrateur).
     name: alarm-chaos install smoke (panne controlee)
     # shortcut: 24.04 (sudo classique, comme la prod) : cf smoke-install ; ce job pose aussi la sudoers et teste sudo -n.
     runs-on: ubuntu-24.04
@@ -359,7 +359,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup user alarm (simulant NODE3 cloud)
+      - name: Setup user alarm (simulant OVH)
         run: |
           sudo useradd -r -m -s /bin/bash alarm
           sudo usermod -aG docker alarm

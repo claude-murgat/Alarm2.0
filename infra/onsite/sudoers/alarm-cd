@@ -6,7 +6,7 @@
 #
 # Pourquoi ce fichier existe :
 #   Le brief Phase 3 utilise `sudo install ...` et `sudo systemctl ...` pour
-#   deployer alarm-cd-pull.{sh,service,timer}. Sur NODE3 cloud OVH le user
+#   deployer alarm-cd-pull.{sh,service,timer}. Sur OVH le user
 #   `alarm` a `(ALL) NOPASSWD: ALL` (heritage du provisioning cloud, cf
 #   §22ter), ce qui marche mais est trop large. Sur onsite-1 et onsite-2
 #   `alarm` est dans le groupe sudo SANS NOPASSWD, ce qui bloque les commandes
@@ -24,7 +24,7 @@
 #   ssh alarm@<noeud> "sudo -n systemctl status alarm-cd-pull.timer"
 # doit marcher sans demander de mot de passe.
 #
-# ALARM_CHAOS (INV-177/178, mode netcut) : le runner alarm-chaos.sh (NODE3) coupe le
+# ALARM_CHAOS (INV-177/178, mode netcut) : le runner alarm-chaos.sh (OVH) coupe le
 # tunnel wg0 d'un noeud via `sudo -n /usr/local/bin/alarm-chaos-net cut <s>` ; le
 # helper (root) valide ses arguments (decimal strict 60..720) et arme d'abord le timer de
 # restauration sur le noeud lui-meme. Pas de motif d'arguments ici : le helper est seul juge.

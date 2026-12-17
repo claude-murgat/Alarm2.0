@@ -8,7 +8,7 @@ Le cas 2 est volontairement bloquant (fail closed) : si on n'arrive pas a lister
 les adresses de la machine, on ne peut pas affirmer que le bind est sur.
 
 Usage :
-  check-bind-exposure.py --env-file .env.prod.node3
+  check-bind-exposure.py --env-file .env.prod.node1
   check-bind-exposure.py --advertise-host 10.99.0.1          # valeur explicite
   check-bind-exposure.py --advertise-host 0.0.0.0 \\
                          --address 51.210.105.102            # dry-run hors machine

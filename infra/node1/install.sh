@@ -1,10 +1,10 @@
 #!/bin/bash
-# infra/node3/install.sh — installe / met a jour la partie hote de NODE3 (cloud) : orchestrateur CD, canary,
+# infra/node1/install.sh — installe / met a jour la partie hote d'OVH (cloud) : orchestrateur CD, canary,
 # rollback, tirage d'images, sauvegarde de la base, envoi d'email, leurs units et alarm-host-sync (INV-141,
-# etendu a NODE3 le 2026-11-13). Jamais la pile modem, la passerelle ni la sudoers du site (infra/onsite/install.sh).
+# etendu a OVH le 2026-11-13). Jamais la pile modem, la passerelle ni la sudoers du site (infra/onsite/install.sh).
 #
-#   Bootstrap, une fois : sudo bash /opt/alarm/infra/node3/install.sh
-#   Ensuite alarm-host-sync le relance seul en --auto a chaque commit promu :stable (drop-in node3.conf).
+#   Bootstrap, une fois : sudo bash /opt/alarm/infra/node1/install.sh
+#   Ensuite alarm-host-sync le relance seul en --auto a chaque commit promu :stable (drop-in node1.conf).
 #
 # --auto : n'active ni ne demarre aucun timer (un timer arrete pour une maintenance le reste) ; relance
 # seulement un timer actif dont l'unit a change. Un fichier inchange n'est pas reecrit.
@@ -12,7 +12,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 ROOT="${ROOT:-}"  # racine temporaire des tests
 AUTO=0; [ "${1:-}" = "--auto" ] && AUTO=1
-say() { echo "[node3-install] $*"; }
+say() { echo "[node1-install] $*"; }
 CHANGED=" "
 inst() {  # <source dans le depot> <destination> <mode>
   cmp -s "$REPO/$1" "$ROOT$2" && return 0
@@ -32,7 +32,11 @@ for u in $TIMERS; do
   inst "infra/onsite/systemd/$u.service" "/etc/systemd/system/$u.service" 644
   inst "infra/onsite/systemd/$u.timer"   "/etc/systemd/system/$u.timer"   644
 done
-inst infra/node3/alarm-host-sync.service.d/node3.conf /etc/systemd/system/alarm-host-sync.service.d/node3.conf 644
+inst infra/node1/alarm-host-sync.service.d/node1.conf /etc/systemd/system/alarm-host-sync.service.d/node1.conf 644
+# Drop-in d'avant la renumerotation du 2026-12-18 (INV-204) : applique apres node1.conf (ordre alphabetique), il
+# garderait HOST_INSTALLER=infra/node3/install.sh, qui n'existe plus.
+OLD=/etc/systemd/system/alarm-host-sync.service.d/node3.conf
+if [ -e "$ROOT$OLD" ]; then rm -f "$ROOT$OLD"; say "$OLD supprime"; CHANGED="$CHANGED$OLD "; fi
 
 if [ "$AUTO" = 0 ]; then
   systemctl daemon-reload
@@ -46,4 +50,4 @@ for u in $TIMERS; do
     systemctl restart "$u.timer"; say "relance $u.timer"
   fi
 done
-say "partie hote NODE3 a jour"
+say "partie hote OVH a jour"

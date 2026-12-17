@@ -1,10 +1,10 @@
 # /etc/systemd/system/alarm-db-restore-test.service
 #
-# INV-191 : test de restauration mensuel. La sauvegarde la plus recente de NODE3 est restauree dans un
+# INV-191 : test de restauration mensuel. La sauvegarde la plus recente d'OVH est restauree dans un
 # conteneur PostgreSQL 16 jetable (sans reseau), les tables cles doivent avoir des lignes, le conteneur
 # est toujours supprime. Echec -> email + unit failed. Lance par alarm-db-restore-test.timer.
 #
-# DEPLOIEMENT : NODE3 seulement, a la main (docs/CD_DESIGN.md §9quinquies). Pas de [Install].
+# DEPLOIEMENT : OVH seulement, a la main (docs/CD_DESIGN.md §9quinquies). Pas de [Install].
 
 [Unit]
 Description=Alarm 2.0 - Test de restauration mensuel de la sauvegarde de la base (INV-191)

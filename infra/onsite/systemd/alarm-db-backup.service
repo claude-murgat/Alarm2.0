@@ -1,9 +1,9 @@
 # /etc/systemd/system/alarm-db-backup.service
 #
 # INV-191 : sauvegarde logique quotidienne de alarm_db (pg_dump depuis un replica sain), verifiee,
-# 14 jours sur NODE3, copie sur alarm-1. Lance par alarm-db-backup.timer. Echec -> email + unit failed.
+# 14 jours sur OVH, copie sur alarm-1. Lance par alarm-db-backup.timer. Echec -> email + unit failed.
 #
-# DEPLOIEMENT : uniquement sur NODE3 cloud, a la main comme l'orchestrateur CD (docs/CD_DESIGN.md
+# DEPLOIEMENT : uniquement sur OVH, a la main comme l'orchestrateur CD (docs/CD_DESIGN.md
 # §9quinquies) — PAS pose par install.sh. Pas de [Install] : active uniquement par le timer.
 
 [Unit]
@@ -14,8 +14,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-# Meme user que l'orchestrateur : groupe docker (pg_dump dans node3-patroni-1), cle SSH vers
-# alarm@10.99.0.4, lecture de /opt/alarm/.env.prod.secrets (SMTP de send-alert-email.py).
+# Meme user que l'orchestrateur : groupe docker (pg_dump dans node1-patroni-1), cle SSH vers
+# alarm@10.99.0.2 (alarm-1), lecture de /opt/alarm/.env.prod.secrets (SMTP de send-alert-email.py).
 User=alarm
 Group=alarm
 # PGPASSWORD (mot de passe de l'utilisateur PostgreSQL `alarm`), fichier root:alarm 640.

@@ -511,7 +511,7 @@
             <!-- INV-176..179 : panne controlee (arret reel d'un noeud T min, restauration armee sur la cible) -->
             <div class="card" id="chaosCard">
                 <h3>Panne contrôlée</h3>
-                <p style="color:#94a3b8;font-size:0.85rem;margin-bottom:10px">Arrête vraiment les conteneurs d'un nœud ou d'un site, ou coupe son tunnel wg0, pendant T minutes, puis restaure (restauration armée sur la cible avant d'agir). Refusé pendant une alarme ou un autre test, si un nœud n'est pas sain, toujours pour deux voteurs etcd (Izeron entier, Legacy), et pour la coupure réseau de node3 (le runner y vit).</p>
+                <p style="color:#94a3b8;font-size:0.85rem;margin-bottom:10px">Arrête vraiment les conteneurs d'un nœud ou d'un site, ou coupe son tunnel wg0, pendant T minutes, puis restaure (restauration armée sur la cible avant d'agir). Refusé pendant une alarme ou un autre test, si un nœud n'est pas sain, toujours pour deux voteurs etcd (Izeron entier, Legacy), et pour la coupure réseau d'OVH (node1 : le runner y vit).</p>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
                     <div class="form-group"><label>Cible</label><select id="chaosTarget"></select></div>
                     <div class="form-group"><label>Mode</label><select id="chaosMode"><option value="stop">Arrêt des conteneurs</option><option value="netcut">Coupure réseau (wg0)</option></select></div>
@@ -939,7 +939,7 @@
         const siteTitle = a => a.site ? `${siteName(a.site)} · ${a.title}` : a.title;
         // INV-161 : lieu d'un noeud (izeron/beaufort/ovh)
         const place = l => l ? ({ ovh: 'OVH' }[l] || l.charAt(0).toUpperCase() + l.slice(1)) : '-';
-        // INV-161 : « alarm-3 · node6 » (le nom seul si la machine est inconnue) ; badge des machines a remplacer
+        // INV-161 : « alarm-3 · node4 » (le nom seul si la machine est inconnue) ; badge des machines a remplacer
         const nodeLabel = (machine, name) => machine && machine !== name ? `${machine} · ${name}` : (name || '-');
         const retiringBadge = r => r ? ' <span class="badge retiring">bientôt obsolète</span>' : '';
         // INV-161 : groupes d'affichage (`group` de l'API, memes libelles et ordre que l'app Android) :

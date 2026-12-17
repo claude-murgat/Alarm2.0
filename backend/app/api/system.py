@@ -1,7 +1,7 @@
 """API system — endpoint /peer-health pour le detecteur emergency CD (cf §7 doc).
 
 Chaque backend retourne SA VUE des 2 voisins (lit PEER_TEST_URLS).
-Le detecteur (sur NODE3) consulte les 3 vues + applique vote majoritaire 2/3
+Le detecteur (sur OVH) consulte les 3 vues + applique vote majoritaire 2/3
 avant de juger "service casse" (anti faux-positif panne reseau).
 
 Endpoint public (pas d'auth) pour permettre l'orchestrateur de l'interroger
