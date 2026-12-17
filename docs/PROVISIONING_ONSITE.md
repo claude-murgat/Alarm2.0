@@ -657,17 +657,17 @@ manquent), dans `/etc/alarm-gateway.env`, puis `sudo systemctl restart alarm-sms
 | Variable | Valeur |
 |---|---|
 | `GATEWAY_KEY` | secret, identique à celui du backend (Bitwarden) — jamais écrit par `install.sh` |
-| `GATEWAY_SITE` | site de **cette machine** : `beaufort` (alarm-1, alarm-2, alarm-3) ou `izeron` (alarm-4, onsite-1, onsite-2) |
+| `GATEWAY_SITE` | site de **cette machine** : `beaufort` (alarm-1, alarm-2) ou `izeron` (alarm-3, alarm-4, onsite-1, onsite-2) |
 
 Le modem et l'Arduino prennent le site de la machine où ils sont branchés (pas de lien matériel →
 site). Pour les emails du watchdog : `SMTP_*` dans `/opt/alarm/.env.prod.{node<N>,secrets}`.
 Prérequis : ModemManager masqué (§2.3). Sur la machine qui porte le modem : `sudo APN=orange bash
 scripts/smoketest-4g.sh`. Runbook complet : [`FAILOVER_4G.md`](FAILOVER_4G.md).
 
-> **Plusieurs modems sur un site** (révisé le 2026-11-12, INV-193) : les passerelles avec modem d'un
-> même site lisent la même file ; chacune réserve un SMS ou un appel sur le serveur avant d'agir, une
-> seule l'obtient. Les passerelles sans modem ne lisent pas cette file. Plusieurs Arduino sur un
-> même site, en revanche, sont prévus (agrégation OR, INV-122).
+> ⚠️ **Un seul modem par site à la fois** : deux passerelles avec modem sur le même site liraient
+> la même file et enverraient chaque SMS et chaque appel deux fois (pas d'arbitrage, INV-182). Les
+> passerelles sans modem ne lisent pas cette file. Plusieurs Arduino sur un même site, en revanche,
+> sont prévus (agrégation OR, INV-122).
 
 **Arduino du contact sec : prêt à brancher (INV-198, 2026-11-13).** Un Arduino UNO R4 Minima se branche
 tel quel, neuf ou déjà programmé, sur n'importe quelle machine.

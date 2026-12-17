@@ -98,7 +98,7 @@ def h(tmp_path):
     write(r / "etc/resolv.conf", "nameserver 172.16.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n")
     (r / "var/log/journal").mkdir(parents=True)
     write(r / "etc/alarm-gateway.env", f"DRY_CONTACT_SOURCE=host\nDRY_CONTACT_NORMAL_VALUE=0\n"
-                                       f"GATEWAY_ID=alarm-3\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=beaufort\n")
+                                       f"GATEWAY_ID=alarm-3\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=izeron\n")
     for f, v in (("hostname", "alarm-3\n"), ("efibootmgr", EFI_OK), ("dpkg_audit", ""), ("ufw", UFW_OK),
                  ("chronyc", "Reference ID    : 4D4D4D4D (ntp)\nStratum         : 3\nLeap status     : Normal\n"),
                  ("watchdog", "30s\n"), ("wg", handshake(30)), ("patroni_config", patroni_config()),
@@ -187,16 +187,16 @@ DEVIATIONS = {
     "wg1_ufw_ssh": (lambda h: write(h / "ufw", UFW_OK + "22/tcp on wg1              ALLOW       Anywhere\n"),
                     ["wg1_ufw"]),
     "cle_par_defaut": (lambda h: write(h / "root/etc/alarm-gateway.env",
-                                       "DRY_CONTACT_SOURCE=host\nGATEWAY_KEY=changeme-in-prod\nGATEWAY_SITE=beaufort\n"),
+                                       "DRY_CONTACT_SOURCE=host\nGATEWAY_KEY=changeme-in-prod\nGATEWAY_SITE=izeron\n"),
                        ["passerelle_cle"]),
-    "cle_absente": (lambda h: write(h / "root/etc/alarm-gateway.env", "DRY_CONTACT_SOURCE=host\nGATEWAY_SITE=beaufort\n"),
+    "cle_absente": (lambda h: write(h / "root/etc/alarm-gateway.env", "DRY_CONTACT_SOURCE=host\nGATEWAY_SITE=izeron\n"),
                     ["passerelle_cle"]),
-    # alarm-3 est « beaufort » dans le plan (INV-182) depuis le 2026-12-15 ; « izeron » d'avant -> KO
+    # alarm-3 est « izeron » dans le plan (INV-182), meme physiquement a Beaufort
     "site": (lambda h: write(h / "root/etc/alarm-gateway.env",
-                             f"DRY_CONTACT_SOURCE=host\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=izeron\n"),
+                             f"DRY_CONTACT_SOURCE=host\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=beaufort\n"),
              ["passerelle_site"]),
     "contact_sec": (lambda h: write(h / "root/etc/alarm-gateway.env",
-                                    f"DRY_CONTACT_SOURCE=modem\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=beaufort\n"),
+                                    f"DRY_CONTACT_SOURCE=modem\nGATEWAY_KEY={KEY}\nGATEWAY_SITE=izeron\n"),
                     ["passerelle_contact_sec"]),
     "unit": (lambda h: write(h / "enabled/alarm-host-sync.timer", "disabled\n"), ["unit:alarm-host-sync.timer"]),
     # INV-188 : incident du 2026-11-06 (archive_timeout '10' et archive_command 'true')

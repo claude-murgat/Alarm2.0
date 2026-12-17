@@ -20,7 +20,7 @@
 | Modèle | **Dell OptiPlex 9020M** (format micro) |
 | Parc au 2026-11-06 | alarm-1, alarm-2, alarm-3, alarm-4 (tous à Beaufort) |
 | Carte réseau | intégrée Intel, interface **`eno1`** |
-| USB | modem SIM7600 et Arduino UNO R4 (contact sec) branchables sur **n'importe quelle** machine (INV-182) ; plusieurs modems par site permis (INV-193) |
+| USB | modem SIM7600 et Arduino UNO R4 (contact sec) branchables sur **n'importe quelle** machine (INV-182) ; **un seul modem par site** |
 | RAM, disque | non relevés à l'inventaire du 2026-11-06 : à noter ici au prochain passage (`free -h`, `lsblk`) |
 
 Hors standard : onsite-1 et onsite-2 (Shuttle NC03U, Core i5-7400T ; en retrait au déménagement,
@@ -121,13 +121,13 @@ NetworkManager) ; noyau 6.12. Pas de LVM : décision du standard, le §10 de `PR
 
 ## 5. Réseau, noms et adresses
 
-### 5.1. Plan (au 2026-11-06 ; alarm-3 à Beaufort, définitif, le 2026-12-15)
+### 5.1. Plan (au 2026-11-06)
 
 | Machine | Nœud | IP LAN | Passerelle | IP WireGuard | `GATEWAY_SITE` (site affiché) | Lieu physique | Rôle etcd |
 |---|---|---|---|---|---|---|---|
 | alarm-1 | node4 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.4 | `beaufort` | Beaufort | non votant |
 | alarm-2 | node5 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.5 | `beaufort` | Beaufort | non votant |
-| alarm-3 | node6 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.6 | `beaufort` | Beaufort (définitif, 2026-12-15) | non votant (voteur le jour du déménagement, INV-090) |
+| alarm-3 | node6 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.6 | `izeron` | Beaufort jusqu'au déménagement | non votant (voteur le jour du déménagement, INV-090) |
 | alarm-4 | node7 | 172.16.1.121/16 | 172.16.0.1 | 10.99.0.7 | `izeron` | Beaufort jusqu'au déménagement | non votant (idem) |
 
 Hors standard, pour mémoire : onsite-1 (node1, 192.168.1.50, 10.99.0.2) et onsite-2 (node2,
@@ -273,7 +273,7 @@ d'arrivée reste « En attente du modem » au-delà de 15 s :
 - `CNMP=2` n'est réappliqué qu'au démarrage : `sudo systemctl restart alarm-modem-rat` ;
 - `MODEM_XHCI` (contrôleur USB, défaut `0000:00:14.0`) : vérifier `readlink -f /sys/bus/usb/devices/usb1`
   (non vérifié sur l'OptiPlex 9020M) ;
-- `GATEWAY_SITE` de la machine d'arrivée (plusieurs modems sur un site : permis, INV-193).
+- `GATEWAY_SITE` de la machine d'arrivée, et **un seul modem par site**.
 Sur la machine de départ : **une** récupération USB et **un** email « Modem DOWN », attendus (INV-184).
 
 ### 9.5. Replicas bloqués après le redémarrage d'un site

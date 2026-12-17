@@ -12,7 +12,7 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 | `10.99.0.3` | NODE2 onsite-2 (2ème baie) | onsite-2.alarm.local | `192.168.1.51:51820` |
 | `10.99.0.4` | node4 alarm-1 (site beaufort, gateway) — **non votant etcd** | alarm-1 | derrière NAT `92.103.41.246`, relayé par NODE3 |
 | `10.99.0.5` | node5 alarm-2 (site beaufort) — **non votant etcd** | alarm-2 | derrière NAT `92.103.41.246`, relayé par NODE3 |
-| `10.99.0.6` | node6 alarm-3 (site beaufort, définitif depuis le 2026-12-15) — **non votant etcd** | alarm-3 | derrière NAT `92.103.41.246`, relayé par NODE3 |
+| `10.99.0.6` | node6 alarm-3 (futur nœud d'Izeron, affiché site izeron) — **non votant etcd** | alarm-3 | à Beaufort jusqu'au déménagement (derrière NAT `92.103.41.246`), relayé par NODE3 |
 | `10.99.0.7` | node7 alarm-4 (futur nœud d'Izeron, affiché site izeron) — **non votant etcd** | alarm-4 | à Beaufort jusqu'au déménagement (derrière NAT `92.103.41.246`), relayé par NODE3 |
 
 > **Relais NODE3 (nœuds 4/5, 2026-10-27)** : le site beaufort ne joint pas directement le
