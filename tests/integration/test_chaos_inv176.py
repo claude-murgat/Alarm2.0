@@ -139,10 +139,10 @@ def test_active_alarm_refused(clean, client, admin_headers):
 def test_request_then_claim_once(clean, client, admin_headers):
     before = len(_audits("chaos_requested"))
     created = _request(client, admin_headers, nodes="site:beaufort", minutes=3)
-    assert created["status"] == "pending" and created["nodes"] == ["node4", "node5", "node6"] and created["minutes"] == 3
+    assert created["status"] == "pending" and created["nodes"] == ["node4", "node5"] and created["minutes"] == 3
     requested = _audits("chaos_requested")[before:]
     assert len(requested) == 1 and requested[0][0] is not None  # admin
-    assert requested[0][1]["chaos_id"] == created["id"] and requested[0][1]["nodes"] == "node4,node5,node6"
+    assert requested[0][1]["chaos_id"] == created["id"] and requested[0][1]["nodes"] == "node4,node5"
 
     # un seul test a la fois
     r = client.post("/api/chaos", json={"nodes": "node3", "mode": "stop", "minutes": 1}, headers=admin_headers)
@@ -330,12 +330,12 @@ def test_claimed_late_site_runs_its_window_and_slow_restore_then_expires(clean, 
     created = _request(client, admin_headers, nodes="site:beaufort", minutes=2)
     client.get("/internal/chaos/next", headers=GW)
     client.post(f"/internal/chaos/{created['id']}/events", json={"kind": "started", "details": {}}, headers=GW)
-    # reclamee tard (verrou CD) ; node4, node5 puis node6 lents a revenir (300 s chacun) : 2 + 5x3 + 2 = 19 min
-    _age(clean, created["id"], created_at=50, claimed_at=20, started_at=18)  # > ancienne marge (12)
+    # reclamee tard (verrou CD) ; node4 puis node5 lents a revenir (300 s chacun) : 2 + 5x2 + 2 = 14 min
+    _age(clean, created["id"], created_at=45, claimed_at=15, started_at=13)  # > ancienne marge (12)
     r = client.post("/api/chaos", json={"nodes": "node5", "mode": "stop", "minutes": 1}, headers=admin_headers)
     assert r.status_code == 409 and r.json()["detail"] == "un test est déjà en cours"
     assert _row(client, admin_headers, created["id"])["status"] == "running"
-    _age(clean, created["id"], started_at=20)
+    _age(clean, created["id"], started_at=15)
     _request(client, admin_headers, nodes="node5", minutes=1)  # le POST expire l'ancienne, puis accepte
     row = _row(client, admin_headers, created["id"])
     assert row["status"] == "failed" and row["events"][-1]["details"]["reason"] == "timeout"

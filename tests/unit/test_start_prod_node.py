@@ -1,7 +1,7 @@
 """INV-167 (amende 2026-11-05) : `start-prod-node.sh` accepte les noeuds de prod 3 a 7 ; les non votants
 (node4, node5) ne lancent que Patroni + backend, jamais de conteneur etcd. Etat final du jour du demenagement (INV-090) : node1/node2 retires, voteurs etcd 3, 6, 7.
 
-node6/node7 = alarm-3/alarm-4 (alarm-3 a Beaufort, alarm-4 futur noeud d'Izeron). Un etcd lance par erreur sur un non votant
+node6/node7 = alarm-3/alarm-4 (futurs noeuds d'Izeron). Un etcd lance par erreur sur un non votant
 tenterait de demarrer un membre inconnu du cluster etcd. Le vrai script tourne depuis un dossier qui
 tient lieu de /opt/alarm (vrais `.env.prod.nodeN` du depot), contre de faux `ip` / `docker` (PATH).
 """
