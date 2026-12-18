@@ -287,8 +287,8 @@ for i in "${!TODO[@]}"; do
   #
   # --pending / --voters (INV-187) : si node<N> est le leader Patroni, le canary le fait
   # basculer vers un replica sain, de preference pas un noeud encore a redemarrer dans ce
-  # passage (sinon seconde bascule), puis un votant etcd. Les noeuds deja reportes tournent encore
-  # l'ancienne image : comptes aussi (INV-197).
+  # passage (sinon seconde bascule), puis OVH node1 (failover_priority, INV-205), puis un votant etcd.
+  # Les noeuds deja reportes tournent encore l'ancienne image : comptes aussi (INV-197).
   OLD_IMAGE=("${PENDING[@]}" "${TODO[@]:i+1}")
   CHAIN_END=()  # INV-204 : fin de chaine = dernier noeud de NODES_ORDER (email « Deploiement complet »)
   if [[ "$NODE" == "${NODES_ORDER[-1]}" ]]; then CHAIN_END=(--chain-end); fi

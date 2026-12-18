@@ -2,6 +2,8 @@ scope: alarm-cluster
 
 # name, restapi, etcd3, postgresql connect_address sont overrides
 # par les variables d'env PATRONI_* passees par Docker Compose.
+# tags : AUCUN ici. Le `command` de docker-compose.yml ajoute `tags: {failover_priority: N}` a une copie
+# de ce fichier (INV-205) ; une section tags ici serait ecrasee.
 
 restapi:
   listen: 0.0.0.0:8008
