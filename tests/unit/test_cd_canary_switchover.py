@@ -162,6 +162,29 @@ def test_candidate_choice(h, replicas, pending, chosen):
     assert switchovers(calls) == [{"leader": "node6", "candidate": chosen}]
 
 
+# INV-205 : node1 (OVH) publie le tag Patroni failover_priority 2 dans /cluster ; les autres, rien (= 1).
+OVH = {"tags": {"failover_priority": 2}}
+
+
+@pytest.mark.parametrize("replicas, pending, chosen", [
+    # OVH deja redemarre et sain : avant un votant mieux synchronise.
+    ([member("node7", lag=0), member("node1", lag=900, **OVH)], None, "node1"),
+    # OVH encore a redemarrer : un noeud deja a jour passe avant (pas de seconde bascule).
+    ([member("node7", lag=900), member("node1", lag=0, **OVH)], "1", "node7"),
+    # OVH pas sain (ancienne timeline) : jamais choisi.
+    ([member("node7", lag=900), member("node1", tl=289, **OVH)], None, "node7"),
+    # Tous a redemarrer : le plus prioritaire.
+    ([member("node7", lag=0), member("node1", lag=900, **OVH)], "7 1", "node1"),
+    # Tag illisible : priorite 1, regles d'avant (votant, puis plus petit lag).
+    ([member("node7", lag=0), member("node1", lag=900, tags={"failover_priority": "x"})], None, "node7"),
+], ids=["ovh-first", "ovh-pending", "ovh-unhealthy", "all-pending", "bad-tag"])
+def test_candidate_prefers_the_highest_failover_priority(h, replicas, pending, chosen):
+    rc, calls, err = run(h, 6, [leader("node6"), *replicas], pending=pending,
+                         after=[member("node6"), leader(chosen)])
+    assert rc == 0, err
+    assert switchovers(calls) == [{"leader": "node6", "candidate": chosen}]
+
+
 @pytest.mark.parametrize("extra, chain_end", [(("--chain-end",), True), ((), False)])
 def test_chain_end_flag_marks_the_canary_promoted_event(h, extra, chain_end):
     """INV-204 : fin de chaine (email « Deploiement complet ») = `--chain-end`, passe par l'orchestrateur au
