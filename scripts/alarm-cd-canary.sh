@@ -17,15 +17,14 @@
 #   Prerequis KO (SSH, digest distant illisible), rien n'est touche -> exit 3 (reporte par l'orchestrateur).
 #   Cible leader Patroni sans bascule terminee (INV-187) -> exit 3, cible pas redemarree.
 #
-# Designe pour tourner sur OVH (node1, le seul qui voit les 7 noeuds via WG).
-# L'humain enchaine les 7 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh, noeud N = 10.99.0.N) :
-#   ./scripts/alarm-cd-canary.sh --node 1   # OVH d'abord
-#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-4 (non votant, futur Izeron)
-#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-3 (non votant, futur Izeron)
-#   ./scripts/alarm-cd-canary.sh --node 3   # alarm-2 (non votant)
-#   ./scripts/alarm-cd-canary.sh --node 2   # alarm-1 (non votant)
-#   ./scripts/alarm-cd-canary.sh --node 7   # onsite-2 ensuite
-#   ./scripts/alarm-cd-canary.sh --node 6 --chain-end  # onsite-1 en dernier : fin de chaine (INV-204)
+# Designe pour tourner sur OVH (node1, le seul qui voit les 5 noeuds via WG).
+# L'humain enchaine les 5 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh, noeud N = 10.99.0.N) :
+#   ./scripts/alarm-cd-canary.sh --node 1   # OVH d'abord (votant)
+#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-4 (votant, Izeron)
+#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-3 (votant, Izeron)
+#   ./scripts/alarm-cd-canary.sh --node 3   # alarm-2 (non votant, Beaufort)
+#   ./scripts/alarm-cd-canary.sh --node 2 --chain-end  # alarm-1 en dernier : fin de chaine (INV-204)
+# onsite-1/onsite-2 (6 et 7) : retires le jour du demenagement (INV-090), refuses.
 # Non votants (absents d'ETCD_INITIAL_CLUSTER) : start-prod-node.sh ne relance que Patroni + backend.
 #
 # V1.5 (cf doc) : promotion auto entre etapes apres 5 deploiements clean.
@@ -73,10 +72,10 @@ while [[ $# -gt 0 ]]; do
     --dry-run)     DRY_RUN=1; shift ;;
     -h|--help)
       cat <<'HELP'
-Usage : alarm-cd-canary.sh --node <1-7> [options]
+Usage : alarm-cd-canary.sh --node <1-5> [options]
 
 Options :
-  --node <1-7>       Numero du noeud cible (requis).
+  --node <1-5>       Numero du noeud cible (requis).
   --soak <secs>      Duree du soak post-restart (default: 600 = 10 min).
   --api-base <url>   API backend pour POST events (default: http://10.99.0.1:8000).
   --gateway-key <k>  X-Gateway-Key pour POST events (sinon lit env GATEWAY_KEY).
@@ -94,8 +93,8 @@ HELP
   esac
 done
 
-if [[ -z "$NODE" || ! "$NODE" =~ ^[1-7]$ ]]; then
-  echo "ERREUR : --node <1-7> requis" >&2
+if [[ -z "$NODE" || ! "$NODE" =~ ^[1-5]$ ]]; then
+  echo "ERREUR : --node <1-5> requis" >&2
   exit 1
 fi
 
@@ -142,7 +141,7 @@ ssh_target() { ssh_to "$WG_IP" "$@"; }
 # (deux primary = aucun, INV-197). POST /api/deployments/events requiert le leader (replicas -> 503 'replica').
 discover_leader() {
   local ip found=""
-  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5; do
     if curl -fsS --max-time 3 "http://${ip}:8000/health" 2>/dev/null | python3 -c \
         "import sys,json;h=json.load(sys.stdin);sys.exit(not(h.get('role')=='primary' and h.get('cluster_writable') is True))" \
         2>/dev/null; then
@@ -320,7 +319,7 @@ print(leader.get("name", "-"), role, ok[0]["name"] if ok else "-")
 # Lu sur la cible, sinon sur un autre noeud (meme etat : il vient d'etcd).
 cluster_view() {
   local ip
-  for ip in "$WG_IP" 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in "$WG_IP" 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5; do
     curl -fsS --max-time 5 "http://${ip}:8008/cluster" 2>/dev/null \
       | python3 -c "$CLUSTER_VIEW_PY" "$NODE_NAME" "$PENDING" "$VOTERS" 2>/dev/null && return 0
   done

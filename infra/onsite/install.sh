@@ -202,15 +202,14 @@ fi
 add_env(){ grep -q "^$1=" "$ENV" || { echo "$1=$2" >> "$ENV"; say "env += $1"; }; }
 add_env DRY_CONTACT_ENABLED true
 add_env GATEWAY_ID "$(hostname -s)"
-# 7 backends à interroger (le gateway trouve le leader via /health). NODEk_URL = IP Wireguard
-# 10.99.0.k = nodek (INV-204) : 1 = OVH, 2..5 = alarm-1..4, 6/7 = onsite-1/2.
+# 5 backends à interroger (le gateway trouve le leader via /health). NODEk_URL = IP Wireguard
+# 10.99.0.k = nodek (INV-204) : 1 = OVH, 2..5 = alarm-1..4. NODE6_URL/NODE7_URL (onsite-1/2) : retires le jour
+# du demenagement (INV-090), plus ajoutes (absents = vides pour gateway/config.py, ignores).
 add_env NODE1_URL http://10.99.0.1:8000
 add_env NODE2_URL http://10.99.0.2:8000
 add_env NODE3_URL http://10.99.0.3:8000
 add_env NODE4_URL http://10.99.0.4:8000
 add_env NODE5_URL http://10.99.0.5:8000
-add_env NODE6_URL http://10.99.0.6:8000
-add_env NODE7_URL http://10.99.0.7:8000
 grep -q "^GATEWAY_KEY=." "$ENV" || say "ATTENTION: GATEWAY_KEY manquant dans $ENV (secret, doit matcher le backend ; a poser a la main)"
 grep -q "^GATEWAY_SITE=." "$ENV" || say "ATTENTION: GATEWAY_SITE manquant dans $ENV (site de CETTE machine : izeron ou beaufort ; sinon site par defaut du backend)"
 

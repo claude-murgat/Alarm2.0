@@ -1,14 +1,13 @@
 #!/bin/bash
 # Wrapper de bring-up cluster Patroni en mode PROD cross-machine.
 #
-# Usage : ./scripts/start-prod-node.sh <1|2|3|4|5|6|7>   (noeud N = WireGuard 10.99.0.N, INV-204)
+# Usage : ./scripts/start-prod-node.sh <1|2|3|4|5>   (noeud N = WireGuard 10.99.0.N, INV-204)
 #   sur OVH (10.99.0.1)      : ./scripts/start-prod-node.sh 1   (votant)
 #   sur alarm-1 (10.99.0.2)  : ./scripts/start-prod-node.sh 2
 #   sur alarm-2 (10.99.0.3)  : ./scripts/start-prod-node.sh 3
-#   sur alarm-3 (10.99.0.4)  : ./scripts/start-prod-node.sh 4   (futur Izeron)
-#   sur alarm-4 (10.99.0.5)  : ./scripts/start-prod-node.sh 5   (futur Izeron)
-#   sur onsite-1 (10.99.0.6) : ./scripts/start-prod-node.sh 6   (votant)
-#   sur onsite-2 (10.99.0.7) : ./scripts/start-prod-node.sh 7   (votant)
+#   sur alarm-3 (10.99.0.4)  : ./scripts/start-prod-node.sh 4   (votant, Izeron)
+#   sur alarm-4 (10.99.0.5)  : ./scripts/start-prod-node.sh 5   (votant, Izeron)
+#   (onsite-1/onsite-2, noeuds 6 et 7 : retires le jour du demenagement, INV-090)
 #
 # Votant etcd = noeud dont le .env.prod.nodeN liste nodeN= dans ETCD_INITIAL_CLUSTER (seule source, INV-204).
 # Non votant : Patroni + backend seulement, AUCUN conteneur etcd local (`up --no-deps patroni backend`) ;
@@ -38,14 +37,14 @@ for arg in "$@"; do
     --build)
       MODE="build"  # explicite, meme si c'est le defaut
       ;;
-    [1-7])
+    [1-5])
       NODE="$arg"
       ;;
     *)
       echo "Argument inconnu : $arg"
-      echo "Usage : $0 [--pull|--build] <1|2|3|4|5|6|7>"
-      echo "  N = WireGuard 10.99.0.N : 1 = OVH, 2 = alarm-1, 3 = alarm-2, 4 = alarm-3, 5 = alarm-4,"
-      echo "  6 = onsite-1, 7 = onsite-2 ; etcd local seulement si nodeN est dans ETCD_INITIAL_CLUSTER"
+      echo "Usage : $0 [--pull|--build] <1|2|3|4|5>"
+      echo "  N = WireGuard 10.99.0.N : 1 = OVH, 2 = alarm-1, 3 = alarm-2, 4 = alarm-3, 5 = alarm-4"
+      echo "  (6/7 = onsite-1/2 : retires) ; etcd local seulement si nodeN est dans ETCD_INITIAL_CLUSTER"
       echo "  --pull  : pull l'image depuis GHCR (PROD V1+, cf docs/CD_DESIGN.md §3)"
       echo "  --build : build l'image localement (defaut, retro-compat avant CD V1)"
       exit 1
@@ -53,8 +52,8 @@ for arg in "$@"; do
   esac
 done
 
-if [[ -z "${NODE:-}" || ! "$NODE" =~ ^[1-7]$ ]]; then
-  echo "Usage : $0 [--pull|--build] <1|2|3|4|5|6|7>"
+if [[ -z "${NODE:-}" || ! "$NODE" =~ ^[1-5]$ ]]; then
+  echo "Usage : $0 [--pull|--build] <1|2|3|4|5>"
   exit 1
 fi
 
