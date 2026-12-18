@@ -301,7 +301,8 @@ JSON
 #
 # Vue du cluster (GET :8008/cluster) : "<leader> <role de la cible> <candidat>" ("-" = aucun).
 # Candidat : replica `streaming` sur la timeline du leader, pas `nofailover` ; d'abord un noeud
-# qui n'est plus a redemarrer dans ce passage, puis un votant etcd, puis le plus petit lag.
+# qui n'est plus a redemarrer dans ce passage, puis le plus haut tag failover_priority (OVH node1,
+# INV-205 ; absent = 1, defaut de Patroni), puis un votant etcd, puis le plus petit lag.
 CLUSTER_VIEW_PY='
 import json, sys
 members = json.load(sys.stdin)["members"]
@@ -311,7 +312,8 @@ leader = next((m for m in members if m["role"] == "leader"), {})
 tl = leader.get("timeline")
 ok = [m for m in members if m["role"] != "leader" and m.get("state") == "streaming"
       and m.get("timeline", tl) == tl and not m.get("tags", {}).get("nofailover")]
-ok.sort(key=lambda m: (m["name"] in pending, m["name"] not in voters,
+prio = lambda m: m.get("tags", {}).get("failover_priority", 1)
+ok.sort(key=lambda m: (m["name"] in pending, -prio(m) if isinstance(prio(m), int) else -1, m["name"] not in voters,
                        m["lag"] if isinstance(m.get("lag"), int) else float("inf")))
 role = next((m["role"] for m in members if m["name"] == target), "absent")
 print(leader.get("name", "-"), role, ok[0]["name"] if ok else "-")
