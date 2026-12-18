@@ -17,15 +17,16 @@
 #   Prerequis KO (SSH, digest distant illisible), rien n'est touche -> exit 3 (reporte par l'orchestrateur).
 #   Cible leader Patroni sans bascule terminee (INV-187) -> exit 3, cible pas redemarree.
 #
-# Designe pour tourner sur NODE3 cloud OVH (le seul qui voit les 5 noeuds via WG).
-# L'humain enchaine les 5 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh) :
-#   ./scripts/alarm-cd-canary.sh --node 3   # NODE3 d'abord
-#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-2 (non votant)
-#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-1 (non votant)
-#   ./scripts/alarm-cd-canary.sh --node 7   # alarm-4 (voteur, Izeron)
-#   ./scripts/alarm-cd-canary.sh --node 6   # alarm-3 (voteur, Izeron) en dernier
-# Noeuds 4 et 5 : start-prod-node.sh ne relance que Patroni + backend (pas d'etcd local).
-# onsite-1/onsite-2 (1 et 2) : retires le jour du demenagement (INV-090), refuses.
+# Designe pour tourner sur OVH (node1, le seul qui voit les 7 noeuds via WG).
+# L'humain enchaine les 7 commandes manuellement V1 (ordre de alarm-cd-orchestrate.sh, noeud N = 10.99.0.N) :
+#   ./scripts/alarm-cd-canary.sh --node 1   # OVH d'abord
+#   ./scripts/alarm-cd-canary.sh --node 5   # alarm-4 (non votant, futur Izeron)
+#   ./scripts/alarm-cd-canary.sh --node 4   # alarm-3 (non votant, futur Izeron)
+#   ./scripts/alarm-cd-canary.sh --node 3   # alarm-2 (non votant)
+#   ./scripts/alarm-cd-canary.sh --node 2   # alarm-1 (non votant)
+#   ./scripts/alarm-cd-canary.sh --node 7   # onsite-2 ensuite
+#   ./scripts/alarm-cd-canary.sh --node 6 --chain-end  # onsite-1 en dernier : fin de chaine (INV-204)
+# Non votants (absents d'ETCD_INITIAL_CLUSTER) : start-prod-node.sh ne relance que Patroni + backend.
 #
 # V1.5 (cf doc) : promotion auto entre etapes apres 5 deploiements clean.
 #
@@ -50,11 +51,13 @@ REMOTE_REPO="${REMOTE_REPO:-/opt/alarm}"
 DRY_RUN=0
 GATEWAY_KEY="${GATEWAY_KEY:-}"
 PENDING=""                 # noeuds encore a redemarrer dans ce passage (orchestrateur)
-VOTERS="3 6 7"             # votants etcd (INV-090, jour du demenagement), passes par l'orchestrateur
+VOTERS=""                  # votants etcd (INV-090), passes par l'orchestrateur ; sinon lus plus bas (INV-204)
+ALARM_DIR="${ALARM_DIR:-/opt/alarm}"  # depot local (OVH) : .env.prod.nodeN
+CHAIN_END=0                # dernier noeud de l'ordre de deploiement : email de fin de chaine (INV-204)
 SWITCHOVER_TIMEOUT="${SWITCHOVER_TIMEOUT:-60}"  # bascule Patroni (INV-187), env pour les tests
 # Backend primary apres une bascule ou un redemarrage (INV-197) : ~7 s attendus (boucle de 5 s du backend).
 PRIMARY_TIMEOUT="${PRIMARY_TIMEOUT:-60}"
-MAILER="${MAILER:-/opt/alarm/send-alert-email.py}"  # SMTP de NODE3, marche sans base inscriptible (INV-197)
+MAILER="${MAILER:-/opt/alarm/send-alert-email.py}"  # SMTP d'OVH, marche sans base inscriptible (INV-197)
 LOG_DIR="${CD_LOG_DIR:-/var/lib/alarm/cd/logs}"      # logs du backend, sur la machine du noeud (INV-197)
 
 # --- Args ---
@@ -66,19 +69,23 @@ while [[ $# -gt 0 ]]; do
     --gateway-key) GATEWAY_KEY="$2"; shift 2 ;;
     --pending)     PENDING="$2"; shift 2 ;;
     --voters)      VOTERS="$2"; shift 2 ;;
+    --chain-end)   CHAIN_END=1; shift ;;
     --dry-run)     DRY_RUN=1; shift ;;
     -h|--help)
       cat <<'HELP'
-Usage : alarm-cd-canary.sh --node <3-7> [options]
+Usage : alarm-cd-canary.sh --node <1-7> [options]
 
 Options :
-  --node <3-7>       Numero du noeud cible (requis).
+  --node <1-7>       Numero du noeud cible (requis).
   --soak <secs>      Duree du soak post-restart (default: 600 = 10 min).
   --api-base <url>   API backend pour POST events (default: http://10.99.0.1:8000).
   --gateway-key <k>  X-Gateway-Key pour POST events (sinon lit env GATEWAY_KEY).
   --pending "<N..>"  Noeuds encore a redemarrer dans ce passage : evites comme nouveau
                      leader si la cible est le leader Patroni (default: aucun).
-  --voters "<N..>"   Votants etcd, preferes comme nouveau leader (default: "3 6 7").
+  --voters "<N..>"   Votants etcd, preferes comme nouveau leader (default : lus dans
+                     ETCD_INITIAL_CLUSTER de $ALARM_DIR/.env.prod.nodeN).
+  --chain-end        Dernier noeud de l'ordre : canary_promoted porte "chain_end": true
+                     (email « Deploiement complet » du backend, INV-204).
   --dry-run          Affiche les actions sans les executer.
 HELP
       exit 0
@@ -87,8 +94,8 @@ HELP
   esac
 done
 
-if [[ -z "$NODE" || ! "$NODE" =~ ^[3-7]$ ]]; then
-  echo "ERREUR : --node <3-7> requis" >&2
+if [[ -z "$NODE" || ! "$NODE" =~ ^[1-7]$ ]]; then
+  echo "ERREUR : --node <1-7> requis" >&2
   exit 1
 fi
 
@@ -97,16 +104,16 @@ if [[ -z "$GATEWAY_KEY" ]]; then
   exit 1
 fi
 
-# Mapping node -> IP WG. Cohérent avec .env.prod.node{3..7} :
-#   node3 -> NODE3 cloud -> 10.99.0.1
-#   node4 -> alarm-1 -> 10.99.0.4 (non votant)
-#   node5 -> alarm-2 -> 10.99.0.5 (non votant)
-#   node6 -> alarm-3 -> 10.99.0.6 (voteur, Izeron)
-#   node7 -> alarm-4 -> 10.99.0.7 (voteur, Izeron)
-# onsite-1/onsite-2 (node1/node2) : retires le jour du demenagement (INV-090), plus membres Patroni.
-node_ip() {
-  case "$1" in node3) echo 10.99.0.1 ;; *) echo "10.99.0.${1#node}" ;; esac
-}
+# INV-204 : noeud N = WireGuard 10.99.0.N, sans exception (ADVERTISE_HOST de .env.prod.nodeN).
+node_ip() { echo "10.99.0.${1#node}"; }
+# Votants etcd (INV-090/204) : nodeN est votant si son .env.prod.nodeN liste nodeN= dans ETCD_INITIAL_CLUSTER.
+# Seulement une preference de candidat (INV-187) : aucun fichier lisible -> aucune preference.
+if [[ -z "$VOTERS" ]]; then
+  for f in "$ALARM_DIR"/.env.prod.node[0-9]*; do
+    n=${f##*node}
+    if grep -qE "^ETCD_INITIAL_CLUSTER=(.*,)?node${n}=" "$f" 2>/dev/null; then VOTERS+="${VOTERS:+ }$n"; fi
+  done
+fi
 NODE_NAME="node$NODE"
 WG_IP=$(node_ip "$NODE_NAME")
 
@@ -131,11 +138,11 @@ ssh_to() {
 }
 ssh_target() { ssh_to "$WG_IP" "$@"; }
 
-# IP du backend primary via GET /health des 5 IPs WG : role=primary et cluster_writable, et un seul
+# IP du backend primary via GET /health des 7 IPs WG : role=primary et cluster_writable, et un seul
 # (deux primary = aucun, INV-197). POST /api/deployments/events requiert le leader (replicas -> 503 'replica').
 discover_leader() {
   local ip found=""
-  for ip in 10.99.0.1 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
     if curl -fsS --max-time 3 "http://${ip}:8000/health" 2>/dev/null | python3 -c \
         "import sys,json;h=json.load(sys.stdin);sys.exit(not(h.get('role')=='primary' and h.get('cluster_writable') is True))" \
         2>/dev/null; then
@@ -255,7 +262,7 @@ JSON
   # - curl --retry-all-errors couvre les transients (5xx, timeout, connection reset)
   # - Si fail malgre retry curl -> probable failover avec leader change
   #   -> re-discover et 2e tentative avec nouvelle API_BASE.
-  # Sans ce wrapper, le scenario "restart node3 -> failover Patroni -> POST
+  # Sans ce wrapper, le scenario "restart du leader -> failover Patroni -> POST
   # canary_promoted vers ex-leader" (observe en prod 2026-05-28) perdait tous
   # les events suivants de la chaine.
   local attempt
@@ -313,7 +320,7 @@ print(leader.get("name", "-"), role, ok[0]["name"] if ok else "-")
 # Lu sur la cible, sinon sur un autre noeud (meme etat : il vient d'etcd).
 cluster_view() {
   local ip
-  for ip in "$WG_IP" 10.99.0.1 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in "$WG_IP" 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
     curl -fsS --max-time 5 "http://${ip}:8008/cluster" 2>/dev/null \
       | python3 -c "$CLUSTER_VIEW_PY" "$NODE_NAME" "$PENDING" "$VOTERS" 2>/dev/null && return 0
   done
@@ -377,7 +384,7 @@ no_primary() {  # <ce qui vient d'etre fait>
     "Seconde bascule : $retry" \
     "Resultat : $result" "" \
     "Passage arrete : aucun autre noeud redemarre (repris apres le cooldown de 1 h, ou a la prochaine image)." \
-    "A regarder : journalctl -u alarm-cd-orchestrate -n 200 sur NODE3, /health des 5 backends, docker logs ${leader}-backend-1." \
+    "A regarder : journalctl -u alarm-cd-orchestrate -n 200 sur OVH, /health des 7 backends, docker logs ${leader}-backend-1." \
     "Cf INV-197 (tests/INVARIANTS.md), docs/CD_DESIGN.md §4." \
     | "$MAILER" "[ALARME-MURGAT] CD arrete : aucun backend primary apres $1" >&2 \
     || log "WARN : email d'alerte NON envoye ($MAILER)"
@@ -495,8 +502,9 @@ done
 
 # --- 5. Soak vert ---
 log "Soak termine sans incident. Promote."
+CHAIN_END_JSON=""; (( CHAIN_END )) && CHAIN_END_JSON=', "chain_end": true'
 post_event "canary_promoted" "success" \
-  "{\"soak_seconds\": $SOAK_SECONDS, \"total_checks\": $TOTAL_CHECKS, \"transient_fails\": $TOTAL_FAILS}"
+  "{\"soak_seconds\": $SOAK_SECONDS, \"total_checks\": $TOTAL_CHECKS, \"transient_fails\": $TOTAL_FAILS$CHAIN_END_JSON}"
 
 log "Canary $NODE_NAME OK. Tu peux enchainer sur le noeud suivant (cf §4 ordre du doc)."
 exit 0

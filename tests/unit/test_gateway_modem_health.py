@@ -209,7 +209,8 @@ class TestHttpTimeoutDefault:
 
 
 class TestAllNodeUrls:
-    """INV-174 (2026-11-05) : node6/node7 (alarm-3/alarm-4) sondes apres les 5 autres ; une URL vide est ignoree."""
+    """INV-174 (2026-11-05) : NODE6_URL/NODE7_URL sondes apres les 5 autres ; une URL vide est ignoree.
+    NODEk_URL = 10.99.0.k = nodek (INV-204 : onsite-1/onsite-2 depuis le 2026-12-18, alarm-3/alarm-4 avant)."""
 
     def test_node6_node7_appended_and_empty_ignored(self, monkeypatch):
         for i in range(1, 8):

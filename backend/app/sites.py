@@ -34,10 +34,11 @@ def requested_sites(db: Session, site: str | None) -> list[str]:
 
 
 # INV-161 : lieu, machine et noeuds « bientot obsoletes » du cluster (onglet Cluster). nom:valeur separes
-# par des virgules. Jour du demenagement (INV-090) : onsite-1/2 (node1/node2) retires, alarm-3/4 a Izeron.
-DEFAULT_NODE_LOCATIONS = "node3:ovh,node4:beaufort,node5:beaufort,node6:izeron,node7:izeron"
-DEFAULT_NODE_MACHINES = "node3:OVH,node4:alarm-1,node5:alarm-2,node6:alarm-3,node7:alarm-4"
-DEFAULT_RETIRING_NODES = ""
+# par des virgules. Noeud N = WireGuard 10.99.0.N (INV-204, 2026-12-18). node4/node5 (alarm-3/4) : futurs noeuds
+# d'Izeron, physiquement a Beaufort jusqu'au demenagement ; node6/node7 (onsite-1/2) : « Legacy ».
+DEFAULT_NODE_LOCATIONS = "node1:ovh,node2:beaufort,node3:beaufort,node4:izeron,node5:izeron,node6:izeron,node7:izeron"
+DEFAULT_NODE_MACHINES = "node1:OVH,node2:alarm-1,node3:alarm-2,node4:alarm-3,node5:alarm-4,node6:onsite-1,node7:onsite-2"
+DEFAULT_RETIRING_NODES = "node6,node7"
 
 
 def _pairs(db: Session, key: str, default: str) -> dict[str, str]:
@@ -58,10 +59,9 @@ def retiring_nodes(db: Session) -> list[str]:
 
 
 # INV-175 : topologie du panneau resilience. Memes defauts sur une base deja en service.
-DEFAULT_ETCD_VOTERS = "node3,node6,node7"  # INV-090, jour du demenagement
-DEFAULT_RELAY_NODES = "node3"  # seul noeud qui relie les sites entre eux
-# passerelle:noeud qui l'heberge ; jour J : alarm-3 et alarm-4 ont chacun modem et Arduino (INV-193)
-DEFAULT_GATEWAY_HOSTS = "alarm-3:node6,alarm-4:node7,alarm-1:node4"
+DEFAULT_ETCD_VOTERS = "node1,node6,node7"  # = ETCD_INITIAL_CLUSTER des .env.prod.nodeN (INV-204, test)
+DEFAULT_RELAY_NODES = "node1"  # OVH, seul noeud qui relie les sites entre eux
+DEFAULT_GATEWAY_HOSTS = "onsite-2:node7,alarm-1:node2"  # passerelle:noeud qui l'heberge
 
 
 def etcd_voters(db: Session) -> list[str]:

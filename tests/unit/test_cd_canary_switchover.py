@@ -10,6 +10,9 @@ Le vrai script tourne contre de faux `ssh` et `curl` (PATH) qui journalisent leu
 meme fichier (ordre). Le faux Patroni sert `cluster.json`, puis `after.json` une fois la bascule
 demandee (sans `after.json`, la bascule ne se termine jamais). Le backend du leader Patroni se dit
 primary sur /health (attendu apres chaque bascule et chaque redemarrage, INV-197).
+
+Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N ; sans --voters, le canary lit les votants
+(node1, node6, node7) dans ETCD_INITIAL_CLUSTER des vrais `.env.prod.nodeN` du depot (ALARM_DIR).
 """
 import json
 import os
@@ -22,7 +25,8 @@ import pytest
 # no_mutation : lance le vrai script bash, sans toucher backend/app/logic.
 pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "alarm-cd-canary.sh"
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "alarm-cd-canary.sh"
 SSH = r"""#!/usr/bin/env bash
 echo "ssh ${!#}" >> "$H/calls.log"
 case "${!#}" in
@@ -41,7 +45,7 @@ case "$url" in
   *:8000/health) f=$H/cluster.json; [[ -f "$H/switched" ]] && f=$H/after.json
     python3 -c 'import json, sys
 l = next(m["name"] for m in json.load(open(sys.argv[1]))["members"] if m["role"] == "leader")
-ip = {"node3": "10.99.0.1"}.get(l, "10.99.0." + l[4:])
+ip = "10.99.0." + l[4:]
 print(json.dumps({"role": "primary" if "//%s:" % ip in sys.argv[2] else "replica", "cluster_writable": True}))' "$f" "$url" ;;
 esac
 exit 0
@@ -69,18 +73,19 @@ def h(tmp_path):
     return tmp_path
 
 
-def run(h, node, cluster, after=None, pending=None):
+def run(h, node, cluster, after=None, pending=None, extra=()):
     """Une etape canary. `cluster=None` : etat Patroni illisible. Retourne (exit, appels, stderr)."""
     (h / "cluster.json").write_text(json.dumps({"members": cluster}) if cluster else "")
     if after:
         (h / "after.json").write_text(json.dumps({"members": after}))
     env = {k: v for k, v in os.environ.items() if not k.startswith("COV_CORE_")}
     env.update(H=str(h), PATH=f"{h / 'bin'}:{os.environ['PATH']}", SWITCHOVER_TIMEOUT="2",
-               PRIMARY_TIMEOUT="2")
+               PRIMARY_TIMEOUT="2", ALARM_DIR=str(REPO))
     args = ["bash", str(SCRIPT), "--node", str(node), "--soak", "0", "--api-base", "http://test",
             "--gateway-key", "k"]
     if pending is not None:
         args += ["--pending", pending]
+    args += list(extra)
     p = subprocess.run(args, env=env, capture_output=True, text=True, timeout=60)
     return p.returncode, (h / "calls.log").read_text().splitlines(), p.stderr
 
@@ -100,8 +105,8 @@ def switchovers(calls):
 
 
 def test_leader_target_switches_over_then_restarts(h):
-    rc, calls, err = run(h, 6, [leader("node6"), member("node7"), member("node3", lag=10), member("node4")],
-                         after=[member("node6"), leader("node7"), member("node3"), member("node4")])
+    rc, calls, err = run(h, 6, [leader("node6"), member("node7"), member("node1", lag=10), member("node2")],
+                         after=[member("node6"), leader("node7"), member("node1"), member("node2")])
     assert rc == 0, err
     assert switchovers(calls) == [{"leader": "node6", "candidate": "node7"}]
     assert idx(calls, "http://10.99.0.6:8008/switchover")  # l'API Patroni du leader (node6)
@@ -112,17 +117,17 @@ def test_leader_target_switches_over_then_restarts(h):
 
 
 def test_replica_target_restarts_without_switchover(h):
-    rc, calls, err = run(h, 4, [leader("node6"), member("node7"), member("node4")])
+    rc, calls, err = run(h, 2, [leader("node6"), member("node7"), member("node2")])
     assert rc == 0, err
     assert switchovers(calls) == []
-    assert idx(calls, "start-prod-node.sh --pull 4")
+    assert idx(calls, "start-prod-node.sh --pull 2")
     assert [k for k, _ in events(calls)] == ["canary_start", "canary_promoted"]
 
 
 @pytest.mark.parametrize("case, cluster, posted, msg", [
     # Aucun replica sain : pas streaming, ancienne timeline, `nofailover`.
-    ("no_candidate", [leader("node6"), member("node7", state="running"), member("node3", tl=289),
-                      member("node4", tags={"nofailover": True})], 0, "aucun replica sain"),
+    ("no_candidate", [leader("node6"), member("node7", state="running"), member("node1", tl=289),
+                      member("node2", tags={"nofailover": True})], 0, "aucun replica sain"),
     # Bascule demandee, mais node6 reste leader (pas d'after.json).
     ("timeout", [leader("node6"), member("node7")], 1, "non terminee"),
     ("unreadable", None, 0, "illisible"),
@@ -139,19 +144,30 @@ def test_leader_without_completed_switchover_is_not_restarted(h, case, cluster, 
 
 
 @pytest.mark.parametrize("replicas, pending, chosen", [
-    # Un votant etcd (3, 6, 7 par defaut, jour du demenagement) avant un non votant, meme mieux synchronise.
-    ([member("node7", lag=5_000_000), member("node4", lag=0)], None, "node7"),
+    # Un votant etcd (1, 6, 7, lus dans les .env.prod.nodeN) avant un non votant, meme mieux synchronise.
+    ([member("node7", lag=5_000_000), member("node2", lag=0)], None, "node7"),
     # Entre votants : le plus petit lag.
-    ([member("node7", lag=900), member("node3", lag=10)], None, "node3"),
+    ([member("node7", lag=900), member("node1", lag=10)], None, "node1"),
     # Jamais un replica en retard d'une timeline.
-    ([member("node7", tl=289), member("node3", lag=50)], None, "node3"),
+    ([member("node7", tl=289), member("node1", lag=50)], None, "node1"),
     # Pas un noeud encore a redemarrer dans ce passage, s'il y a mieux (meme un non votant).
-    ([member("node7"), member("node4")], "7", "node4"),
+    ([member("node7"), member("node2")], "7", "node2"),
     # Tous a redemarrer : on en prend un quand meme (le plus petit lag).
-    ([member("node7", lag=10), member("node3", lag=0)], "7 3", "node3"),
+    ([member("node7", lag=10), member("node1", lag=0)], "7 1", "node1"),
 ], ids=["voter-first", "lag", "timeline", "not-pending", "all-pending"])
 def test_candidate_choice(h, replicas, pending, chosen):
     rc, calls, err = run(h, 6, [leader("node6"), *replicas], pending=pending,
                          after=[member("node6"), leader(chosen)])
     assert rc == 0, err
     assert switchovers(calls) == [{"leader": "node6", "candidate": chosen}]
+
+
+@pytest.mark.parametrize("extra, chain_end", [(("--chain-end",), True), ((), False)])
+def test_chain_end_flag_marks_the_canary_promoted_event(h, extra, chain_end):
+    """INV-204 : fin de chaine (email « Deploiement complet ») = `--chain-end`, passe par l'orchestrateur au
+    dernier noeud de NODES_ORDER ; le canary le pose dans les details de son canary_promoted, seulement la."""
+    rc, calls, err = run(h, 6, [leader("node1"), member("node6")], extra=extra)
+    assert rc == 0, err
+    posts = {re.search(r'"kind": "(\w+)"', c)[1]: c for c in calls if "/api/deployments/events" in c}
+    assert ('"chain_end": true' in posts["canary_promoted"]) is chain_end
+    assert '"chain_end"' not in posts["canary_start"]

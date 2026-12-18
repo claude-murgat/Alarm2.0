@@ -1,7 +1,7 @@
 #!/bin/bash
 # alarm-chaos-net.sh — coupure reseau controlee de CE noeud (INV-177/178, mode « netcut »).
 # Installe en root : /usr/local/bin/alarm-chaos-net (infra/onsite/install.sh, deploye partout
-# par alarm-host-sync) ; appele depuis NODE3 par alarm-chaos.sh via `sudo -n` (sudoers alarm-cd).
+# par alarm-host-sync) ; appele depuis OVH par alarm-chaos.sh via `sudo -n` (sudoers alarm-cd).
 #
 #   alarm-chaos-net cut <S>   coupe wg0 dans 5 s, le remet S secondes (60..720) apres l'appel ;
 #                             imprime ARMED (seule sortie standard) quand tout est arme
@@ -10,7 +10,7 @@
 #
 # Garantie INV-178 : la restauration est un timer systemd root DE CETTE MACHINE
 # (alarm-chaos-restore, 10 tentatives a 30 s, journalisees), arme et verifie actif AVANT la
-# coupure ; si l'armement echoue, rien n'est coupe. Il survit a la session SSH, a NODE3 et au
+# coupure ; si l'armement echoue, rien n'est coupe. Il survit a la session SSH, a OVH et au
 # VPN. La coupure (alarm-chaos-cut) est differee de 5 s : la session SSH du runner passe
 # elle-meme par wg0 et doit se terminer proprement. Timers a AccuracySec=1s (defaut systemd :
 # 1 min de marge, coupure et retour a +-60 s).

@@ -8,8 +8,9 @@ Cf docs/CD_DESIGN.md §6 (Observabilité du déploiement). Le contrat doit garan
   - GET /state agrège correctement le dernier event par (node, image)
   - kind=switchover accepté (INV-187 : bascule Patroni avant de redémarrer le leader)
 
-Budget P4 : 5 tests max par PR. Ici : 5 tests (PR 4) + 1 (INV-187) + 1 (INV-167, email de fin de chaine
-sur node6 apres le jour du demenagement, PR #299).
+Budget P4 : 5 tests max par PR. Ici : 5 tests (PR 4) + 1 (INV-187) + 1 (INV-204).
+  - email « Deploiement complet » seulement pour un canary_promoted qui porte details.chain_end (INV-204 :
+    l'orchestrateur le pose sur le dernier noeud de NODES_ORDER ; plus de node == "node1" dans le backend)
 """
 import os
 
@@ -145,32 +146,6 @@ def test_post_event_on_replica_returns_503(client):
         is_leader.set()
 
 
-def test_complete_deployment_email_on_last_node_node6(client, monkeypatch):
-    """INV-167, jour du demenagement : NODES_ORDER=(3 5 4 7 6), node6 est le dernier noeud ; son
-    canary_promoted (et lui seul) envoie « Deploiement complet termine »."""
-    from backend.app.api import deployments
-    from backend.app.database import SessionLocal
-    from backend.app.models import SystemConfig
-    sent = []
-    monkeypatch.setattr(deployments, "send_alert_email", lambda **kw: sent.append(kw))
-    db = SessionLocal()
-    added = not db.query(SystemConfig).filter(SystemConfig.key == "alert_email").first()
-    if added:
-        db.add(SystemConfig(key="alert_email", value="ops@example.com"))
-        db.commit()
-    try:
-        for node in ("node3", "node7", "node6"):
-            r = client.post("/api/deployments/events", headers=_gw_headers(),
-                            json={"node": node, "image": "alarm-backend", "kind": "canary_promoted", "status": "success"})
-            assert r.status_code in (200, 201), r.text
-    finally:
-        if added:
-            db.query(SystemConfig).filter(SystemConfig.key == "alert_email").delete()
-            db.commit()
-        db.close()
-    assert [m["subject"] for m in sent] == ["[CD] Deploiement complet termine (alarm-backend)"]
-
-
 def test_post_switchover_event_accepted(client):
     """INV-187 : le canary trace la bascule Patroni planifiée faite avant de redémarrer le leader."""
     body = {
@@ -183,3 +158,26 @@ def test_post_switchover_event_accepted(client):
     }
     r = client.post("/api/deployments/events", json=body, headers=_gw_headers())
     assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize("node, details, emailed", [
+    ("node6", {"soak_seconds": 120, "chain_end": True}, True),   # dernier de NODES_ORDER (onsite-1)
+    ("node1", {"soak_seconds": 120}, False),                     # OVH, premier du passage (ex-fin de chaine)
+    ("node6", {"soak_seconds": 120}, False),                     # lance a la main sans --chain-end
+    ("node6", None, False),
+])
+def test_chain_end_email_only_with_chain_end_flag(client, admin_headers, node, details, emailed):
+    """INV-204 : la fin de chaine vient de l'orchestrateur (details.chain_end), aucun nom de noeud code en dur."""
+    from unittest.mock import patch
+    r = client.post("/api/config/system", json={"key": "alert_email", "value": "cd@example.com"},
+                    headers=admin_headers)
+    assert r.status_code == 200, r.text
+    body = {"node": node, "image": "alarm-backend", "kind": "canary_promoted", "from_digest": "sha256:old",
+            "to_digest": "sha256:new", "status": "success", "actor": "orchestrator-canary", "details": details}
+    with patch("backend.app.api.deployments.send_alert_email") as mail:
+        r = client.post("/api/deployments/events", json=body, headers=_gw_headers())
+    assert r.status_code == 201, r.text
+    assert mail.called is emailed
+    if emailed:
+        assert mail.call_args.kwargs["subject"] == "[CD] Deploiement complet termine (alarm-backend)"
+        assert mail.call_args.kwargs["to"] == "cd@example.com"

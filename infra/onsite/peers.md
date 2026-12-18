@@ -5,44 +5,56 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 
 ## Plan d'adressage
 
+> **Renumérotation du 2026-12-18** : nœud N = WireGuard `10.99.0.N` (nom Patroni/etcd, projet compose
+> `-p nodeN`, `.env.prod.nodeN`). Les machines, leurs IP LAN, leurs adresses façade `wg1` et leurs clés
+> WireGuard ne changent pas.
+>
+> | Nœud | WireGuard | Machine | Lieu | etcd | Avant le 2026-12-18 |
+> |---|---|---|---|---|---|
+> | node1 | `10.99.0.1` | OVH (`51.210.105.102`) | OVH | voteur | node3 (« NODE3 »), `.1` |
+> | node2 | `10.99.0.2` | alarm-1 | Beaufort | non votant | node4, `.4` |
+> | node3 | `10.99.0.3` | alarm-2 | Beaufort | non votant | node5, `.5` |
+> | node4 | `10.99.0.4` | alarm-3 | Izeron (à Beaufort jusqu'au déménagement) | non votant | node6, `.6` |
+> | node5 | `10.99.0.5` | alarm-4 | Izeron (idem) | non votant | node7, `.7` |
+> | node6 | `10.99.0.6` | onsite-1 | Izeron, « Legacy » | voteur | node1, `.2` |
+> | node7 | `10.99.0.7` | onsite-2 | Izeron, « Legacy » | voteur | node2, `.3` |
+>
+> Le rôle de voteur ne se déduit plus du numéro : nœud N est voteur si et seulement si son
+> `.env.prod.nodeN` cite `nodeN=` dans `ETCD_INITIAL_CLUSTER` (seule source, lue par `start-prod-node.sh`,
+> `alarm-cd-orchestrate.sh`, `alarm-cd-canary.sh` et `alarm-cd-rollback.sh`). La machine OVH n'est plus
+> appelée « NODE3 » : « OVH (node1) ». Les passages datés d'avant le 2026-12-18 (incidents, historique)
+> gardent l'ancienne numérotation.
+
+
 | IP Wireguard | Rôle | Hostname | Endpoint réseau |
 |---|---|---|---|
-| `10.99.0.1` | NODE3 cloud (hors-site) | _hostname OVH_ | `51.210.105.102:51820` |
-| `10.99.0.2` | NODE1 onsite-1 — **retiré le jour du déménagement** (plus membre etcd ni déployé) | onsite-1.alarm.local | `192.168.1.50:51820` |
-| `10.99.0.3` | NODE2 onsite-2 — **retiré le jour du déménagement** | onsite-2.alarm.local | `192.168.1.51:51820` |
-| `10.99.0.4` | node4 alarm-1 (site beaufort, gateway) — **non votant etcd** | alarm-1 | derrière NAT `92.103.41.246`, relayé par NODE3 |
-| `10.99.0.5` | node5 alarm-2 (site beaufort) — **non votant etcd** | alarm-2 | derrière NAT `92.103.41.246`, relayé par NODE3 |
-| `10.99.0.6` | node6 alarm-3 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-3 | `192.168.1.120:51820` (LAN Izeron ; `172.16.1.120` à Beaufort avant) ; relayé par NODE3, **pair LAN direct avec alarm-4** |
-| `10.99.0.7` | node7 alarm-4 (Izeron, passerelle d'Izeron) — **voteur etcd** depuis le jour du déménagement | alarm-4 | `192.168.1.121:51820` (idem ; `172.16.1.121` avant) ; relayé par NODE3, **pair LAN direct avec alarm-3** |
+| `10.99.0.1` | node1 OVH (hors-site, relais) — **votant etcd** | _hostname OVH_ | `51.210.105.102:51820` |
+| `10.99.0.2` | node2 alarm-1 (site beaufort, gateway) — **non votant etcd** | alarm-1 | derrière NAT `92.103.41.246`, relayé par OVH |
+| `10.99.0.3` | node3 alarm-2 (site beaufort) — **non votant etcd** | alarm-2 | derrière NAT `92.103.41.246`, relayé par OVH |
+| `10.99.0.4` | node4 alarm-3 (futur nœud d'Izeron, affiché site izeron) — **non votant etcd** | alarm-3 | à Beaufort jusqu'au déménagement (derrière NAT `92.103.41.246`), relayé par OVH |
+| `10.99.0.5` | node5 alarm-4 (futur nœud d'Izeron, affiché site izeron) — **non votant etcd** | alarm-4 | à Beaufort jusqu'au déménagement (derrière NAT `92.103.41.246`), relayé par OVH |
+| `10.99.0.6` | node6 onsite-1 (1ère baie, « Legacy ») — **votant etcd** | onsite-1.alarm.local | `192.168.1.50:51820` |
+| `10.99.0.7` | node7 onsite-2 (2ème baie, « Legacy », gateway) — **votant etcd** | onsite-2.alarm.local | `192.168.1.51:51820` |
 
-> **Relais NODE3 (nœuds 4/5, 2026-10-27)** : le site beaufort ne joint pas directement le
-> LAN des onsite. Tout le trafic inter-sites passe par NODE3 en étoile : NODE3 route
+> **Relais OVH (alarm-1/2, 2026-10-27)** : le site beaufort ne joint pas directement le
+> LAN des onsite. Tout le trafic inter-sites passe par OVH (node1) en étoile : OVH route
 > `wg0 → wg0` (`net.ipv4.ip_forward=1` + forward iptables autorisé sur `wg0`), et chaque
-> spoke déclare le peer NODE3 avec `AllowedIPs = 10.99.0.0/24` (au lieu de `10.99.0.1/32`).
-> Seul NODE3 déclare les peers `10.99.0.4/32` à `10.99.0.7/32` (pas d'`Endpoint =`,
-> apprentissage par `PersistentKeepalive` depuis le site NAT'd). Un peer plus spécifique
-> (`/32`, ex. lien LAN direct onsite-1 ↔ onsite-2) reste prioritaire sur le `/24` du relais.
-
-> **Exception : pair LAN alarm-3 ↔ alarm-4 (décision du propriétaire du 2026-11-23)** : les deux
-> voteurs etcd d'Izeron (INV-090) se déclarent l'un l'autre (`AllowedIPs = 10.99.0.7/32` sur alarm-3,
-> `10.99.0.6/32` sur alarm-4, `Endpoint = <IP LAN de l'autre>:51820`, sans `PersistentKeepalive`).
-> Sans lui, node6 ↔ node7 passe par NODE3 : OVH en panne = 1 voteur sur 3 de chaque côté, plus de
-> leader. Posé à Beaufort sur leurs IP `172.16.1.120/.121` ; le jour du déménagement, après le
-> changement d'IP, repointer les **deux** `Endpoint =` sur les IP d'Izeron puis
-> `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` sur chacun (`docs/STANDARD_MACHINE.md` §9.3 : quand
-> les deux changent d'IP, WireGuard ne retrouve pas seul le chemin direct ; un `/32` périmé ne retombe
-> pas sur le relais).
+> spoke déclare le peer OVH avec `AllowedIPs = 10.99.0.0/24` (au lieu de `10.99.0.1/32`).
+> Seul OVH déclare les peers `10.99.0.2/32` à `10.99.0.5/32` (alarm-1 à alarm-4 ; pas
+> d'`Endpoint =`, apprentissage par `PersistentKeepalive` depuis le site NAT'd). Un peer plus
+> spécifique (`/32`, ex. lien LAN direct onsite-1 `.6` ↔ onsite-2 `.7`) reste prioritaire sur
+> le `/24` du relais.
 
 > **Déménagement de site (2026-06)** : les onsite sont passés du LAN `172.16.0.0/16`
 > (endpoints `172.16.1.120/.121`) au LAN `192.168.1.0/24`. IP désormais **statiques et
 > persistantes** (`/etc/network/interfaces`) : onsite-1 = `192.168.1.50`, onsite-2 =
 > `192.168.1.51`, passerelle `192.168.1.1`. Les `Endpoint =` du peer onsite↔onsite dans
 > `wg0.conf` ont été repointés en conséquence (le lien direct LAN ne montait plus sinon —
-> le relais cloud NODE3, lui, n'a jamais été affecté grâce au roaming).
+> le relais OVH, lui, n'a jamais été affecté grâce au roaming).
 
 > **NAT** : les onsite sortent via l'IP publique du router site (mappings ports
-> dynamiques). NODE3 voit donc les onsite sur cet endpoint NAT'd, pas leur IP LAN. Côté
-> NODE3, **pas d'`Endpoint =`** déclaré pour les onsite (apprentissage par PersistentKeepalive
+> dynamiques). OVH voit donc les onsite sur cet endpoint NAT'd, pas leur IP LAN. Côté
+> OVH, **pas d'`Endpoint =`** déclaré pour les onsite (apprentissage par PersistentKeepalive
 > initié depuis les onsite, toutes les 25 s).
 >
 > L'IP publique du site **change au déménagement** — c'est attendu, pas un signal de
@@ -56,26 +68,30 @@ restent sur leurs machines respectives uniquement (`/etc/wireguard/privatekey` m
 
 | IP | Public key | Date génération |
 |---|---|---|
-| `10.99.0.1` (NODE3) | `GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw=` | 2026-05-02 |
-| `10.99.0.2` (onsite-1) | `iO0HHo7Lbuvqs4rV6C456dSm8d+T3ef96CHA9m32CHE=` | 2026-05-06 |
-| `10.99.0.3` (onsite-2) | `IdbW+fqdOhFPSIO6XRp5oego+U/shypsOllOjYHQhi8=` | 2026-05-01 |
-| `10.99.0.4` (alarm-1) | `KI4ti42LLYw699ZJUloX9Is2hPUTi9uXyk11C5jOpAE=` | — |
-| `10.99.0.5` (alarm-2) | `kO/o+xzXVeKNQywK4UDupDRdnM7mZ5cBYauo32OxU2A=` | 2026-11-05 (machine ex-alarm-3, identités échangées le 2026-12-17) |
-| `10.99.0.6` (alarm-3) | `nDF6X97k3PYj0ir3huju5FrXQ1hcihbV392COIzGqjw=` | — (machine ex-alarm-2, identités échangées le 2026-12-17) |
-| `10.99.0.7` (alarm-4) | `q4Lcr+AqCZBEDwyz052eWqRfY4D9Vg3gfoFi4dioFWY=` | 2026-11-05 |
+| `10.99.0.1` (node1, OVH) | `GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw=` | 2026-05-02 |
+| `10.99.0.2` (node2, alarm-1) | `KI4ti42LLYw699ZJUloX9Is2hPUTi9uXyk11C5jOpAE=` | — (`.4` avant le 2026-12-18) |
+| `10.99.0.3` (node3, alarm-2) | `kO/o+xzXVeKNQywK4UDupDRdnM7mZ5cBYauo32OxU2A=` | 2026-11-05 (machine ex-alarm-3, identités échangées le 2026-12-17 ; `.5` avant le 2026-12-18) |
+| `10.99.0.4` (node4, alarm-3) | `nDF6X97k3PYj0ir3huju5FrXQ1hcihbV392COIzGqjw=` | — (machine ex-alarm-2, identités échangées le 2026-12-17 ; `.6` avant le 2026-12-18) |
+| `10.99.0.5` (node5, alarm-4) | `q4Lcr+AqCZBEDwyz052eWqRfY4D9Vg3gfoFi4dioFWY=` | 2026-11-05 (`.7` avant le 2026-12-18) |
+| `10.99.0.6` (node6, onsite-1) | `iO0HHo7Lbuvqs4rV6C456dSm8d+T3ef96CHA9m32CHE=` | 2026-05-06 (`.2` avant le 2026-12-18) |
+| `10.99.0.7` (node7, onsite-2) | `IdbW+fqdOhFPSIO6XRp5oego+U/shypsOllOjYHQhi8=` | 2026-05-01 (`.3` avant le 2026-12-18) |
+
+Les clés suivent les machines : la renumérotation du 2026-12-18 ne change que l'adresse
+(`Address` de `wg0` sur la machine, et `AllowedIPs` de sa clé sur OVH et sur son pair LAN).
 
 ## Mesh handshakes vérifiés (mesh 3-way complet)
+
+Historique, adresses d'avant le 2026-12-18 (`.2` = onsite-1, `.3` = onsite-2).
 
 | Date | De | Vers | RTT | Notes |
 |---|---|---|---|---|
 | 2026-05-08 | onsite-1 (10.99.0.2) | onsite-2 (10.99.0.3) | < 1 ms | LAN direct |
-| 2026-05-09 | onsite-1 (10.99.0.2) | NODE3 (10.99.0.1) | 16.6 ms | via Internet, NAT'd, PersistentKeepalive 25s |
-| 2026-05-09 | onsite-2 (10.99.0.3) | NODE3 (10.99.0.1) | 16.6 ms | via Internet, NAT'd, PersistentKeepalive 25s |
-| 2026-05-09 | NODE3 (10.99.0.1) | onsite-1 (10.99.0.2) | 16.6 ms | retour bidirectionnel OK |
-| 2026-05-09 | NODE3 (10.99.0.1) | onsite-2 (10.99.0.3) | 16.6 ms | retour bidirectionnel OK |
+| 2026-05-09 | onsite-1 (10.99.0.2) | OVH (10.99.0.1) | 16.6 ms | via Internet, NAT'd, PersistentKeepalive 25s |
+| 2026-05-09 | onsite-2 (10.99.0.3) | OVH (10.99.0.1) | 16.6 ms | via Internet, NAT'd, PersistentKeepalive 25s |
+| 2026-05-09 | OVH (10.99.0.1) | onsite-1 (10.99.0.2) | 16.6 ms | retour bidirectionnel OK |
+| 2026-05-09 | OVH (10.99.0.1) | onsite-2 (10.99.0.3) | 16.6 ms | retour bidirectionnel OK |
 | 2026-06-19 | onsite-1 (10.99.0.2) | onsite-2 (10.99.0.3) | 0.75 ms | LAN direct **rétabli** après déménagement — endpoints repointés `172.16.1.x` → `192.168.1.5x` |
 | 2026-06-19 | onsite-2 (10.99.0.3) | onsite-1 (10.99.0.2) | 0.99 ms | retour bidirectionnel OK (nouveau LAN) |
-| _jour J_ | alarm-3 (10.99.0.6) | alarm-4 (10.99.0.7) | _à mesurer_ (< 1 ms attendu) | LAN direct à Izeron, endpoints repointés `172.16.1.120/.121` → `192.168.1.120/.121` ; `sudo wg show wg0 latest-handshakes` + `ping -c3 10.99.0.7` |
 
 ## Procédure d'ajout d'un peer
 
@@ -115,11 +131,12 @@ Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 |---|---|---|
 | `10.200.0.1/24` | VPS façade (interface **`wg0` sur le VPS**) | 51.77.222.190 |
 | `10.200.0.2` à `.4` | **autres clients du VPS, pas à nous** (`.4` sert `supervision.charlesmurgat.com`, une autre application : le lien des SMS d'alarme) — ne jamais toucher | — |
-| `10.200.0.5`, `.6` | onsite-1, onsite-2 : **retirés du VPS le jour du déménagement** (INV-199), jamais réattribuées | — |
-| `10.200.0.7/24` | alarm-1 (node4) | alarm-1 |
-| `10.200.0.8/24` | alarm-2 (node5) | alarm-2 |
-| `10.200.0.9/24` | alarm-3 (node6) | alarm-3 |
-| `10.200.0.10/24` | alarm-4 (node7) | alarm-4 |
+| `10.200.0.5/24` | onsite-1 (alarme1) — **à retirer du VPS le jour du déménagement** | onsite-1.alarm.local |
+| `10.200.0.6/24` | onsite-2 (alarme2) — idem | onsite-2.alarm.local |
+| `10.200.0.7/24` | alarm-1 (node2) | alarm-1 |
+| `10.200.0.8/24` | alarm-2 (node3) | alarm-2 |
+| `10.200.0.9/24` | alarm-3 (node4) | alarm-3 |
+| `10.200.0.10/24` | alarm-4 (node5) | alarm-4 |
 | `10.200.0.11`… | machine suivante : prochaine adresse libre (`STD_FACADE_PLAN` de `standard.env` ; `.5` / `.6` jamais réattribuées) | — |
 
 ### Peer serveur (OVH façade)
@@ -134,6 +151,8 @@ Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 ### Public keys wg1 (à déclarer comme peers **côté OVH**, AllowedIPs `10.200.0.X/32`)
 | IP wg1 | Public key | Date |
 |---|---|---|
+| `10.200.0.5` (alarme1) | `60EmMwaKi6lud6fJD1SPtgak6JQCw8kCIiPmwoQn8V8=` | 2026-06-18 |
+| `10.200.0.6` (alarme2) | `5OQWBUYeaaCQkk9wt6sCMwq7n9qdT1YhEnff/zN9yAA=` | 2026-06-18 |
 | `10.200.0.7` (alarm-1) | `yYk/1KeQC3w9jAcXjOXT4Pe9d5VZSrPdIzUIpuNKnyU=` | 2026-11-24 |
 | `10.200.0.8` (alarm-2) | `taORhxa26CZCZvlB3QP6dn6GfKP2KVvnAeSxlYtUHm8=` | 2026-11-24 (machine ex-alarm-3, échange du 2026-12-17) |
 | `10.200.0.9` (alarm-3) | `Pm6X5tAMdmmIRJQPOfBujI8xTkKdYhgRa3v/7qS8LDQ=` | 2026-11-24 (machine ex-alarm-2, échange du 2026-12-17) |
@@ -143,7 +162,7 @@ Setup reproductible : `sudo bash scripts/wg-facade-setup.sh <10.200.0.X/24>`
 UI + API alarme = backend FastAPI sur **port `8000`**, racine `/`, sur chaque
 nœud (le write-proxy INV-043/044 permet de servir l'UI depuis n'importe quel
 nœud, même replica). Depuis le 2026-11-24 (INV-199) : **`https://alarme.charlesmurgat.com`**
-→ Apache `balancer://alarme` sur le VPS, membres `10.200.0.7` à `.10` `:8000` (`.5`/`.6`, onsite-1/2, retirés le jour du déménagement) et NODE3
+→ Apache `balancer://alarme` sur le VPS, membres `10.200.0.5` à `.10` `:8000` et OVH (node1)
 `51.210.105.102:8000` (IP publique, pas de `wg1`), santé `/health` toutes les 10 s,
 hors du pool après 2 échecs. Anciens noms `alarme1` / `alarme2.izeron.charlesmurgat.com`
 → `301` vers le nouveau.
@@ -154,5 +173,6 @@ hors du pool après 2 échecs. Anciens noms `alarme1` / `alarme2.izeron.charlesm
 - **Aucune règle ufw sur `wg1`** (alarm-1 à alarm-4, retirée le 2026-11-24) : le
   VPS relaie entre tous ses clients, `ufw allow in on wg1` ouvrait SSH et le reste à
   `.2`-`.4`. Le backend reste joignable (Docker publie `8000` sur `0.0.0.0`).
+  onsite-1 / onsite-2 ont encore la règle (historique, retirés au déménagement).
 - Le handshake reste **vide** tant que la clé publique du nœud n'est pas déclarée
   comme pair sur le VPS.

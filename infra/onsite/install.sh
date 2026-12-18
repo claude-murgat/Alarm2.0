@@ -51,7 +51,7 @@ inst "$REPO/scripts/alarm-gateway-sync.sh" /usr/local/bin/alarm-gateway-sync 755
 inst "$REPO/scripts/alarm-host-sync.sh" /usr/local/bin/alarm-host-sync 755
 
 # 1c. Panne controlee, mode « coupure reseau » (INV-177/178) : helper root + sudoers qui autorise
-# `sudo -n alarm-chaos-net` au user alarm (appel SSH depuis le runner NODE3). Une sudoers cassee
+# `sudo -n alarm-chaos-net` au user alarm (appel SSH depuis le runner OVH). Une sudoers cassee
 # bloque tout sudo sur le noeud : visudo lint une copie root, et c'est elle qui est posee (ce qui est
 # linte est ce qui est pose). visudo refuse -> on saute CETTE etape seulement (l'ancienne reste) :
 # un exit ici bloquerait tout le CD hote du noeud (alarm-host-sync reessaierait en vain).
@@ -76,7 +76,7 @@ install -d -m755 /usr/local/share/alarm
 inst "$REPO/infra/onsite/standard.env" /usr/local/share/alarm/standard.env 644
 inst "$REPO/scripts/alarm-node-check.sh" /usr/local/bin/alarm-node-check 755
 
-# 1f. Copie des sauvegardes de la base envoyee par NODE3 en `alarm` (INV-191, sur alarm-1 ; dossier vide
+# 1f. Copie des sauvegardes de la base envoyee par OVH en `alarm` (INV-191, sur alarm-1 ; dossier vide
 # ailleurs). 0700 : mots de passe haches et telephones. Pas de user alarm (CI) : rien.
 if id alarm >/dev/null 2>&1; then
   install -d -m 700 -o alarm -g alarm /var/lib/alarm/db-backup
@@ -172,7 +172,7 @@ for u in alarm-4g-standby alarm-modem-rat alarm-modem-watchdog alarm-wan-failove
 done
 
 # 3b. Supervision disque : service oneshot + timer 15 min (garde-fou anti-saturation,
-#     cf incident WAL 2026-06-22). Pas de stack modem requise -> tourne aussi sur node3.
+#     cf incident WAL 2026-06-22). Pas de stack modem requise -> tourne aussi sur OVH (node1).
 # 3c. Timers de deploiement auto (oneshot : pas de redemarrage, le prochain tick prend le neuf).
 for f in alarm-disk-check.service alarm-disk-check.timer alarm-gateway-sync.service alarm-gateway-sync.timer \
          alarm-host-sync.service alarm-host-sync.timer alarm-node-check.service alarm-node-check.timer; do
@@ -202,14 +202,11 @@ fi
 add_env(){ grep -q "^$1=" "$ENV" || { echo "$1=$2" >> "$ENV"; say "env += $1"; }; }
 add_env DRY_CONTACT_ENABLED true
 add_env GATEWAY_ID "$(hostname -s)"
-# 5 backends à interroger (le gateway trouve le leader via /health). IPs Wireguard
-# du mesh : 10.99.0.1=node3(cloud) 10.99.0.4=node4(alarm-1) 10.99.0.5=node5(alarm-2)
-# 10.99.0.6=node6(alarm-3) 10.99.0.7=node7(alarm-4). NODE2_URL/NODE3_URL (onsite-1/2, .2/.3) : retires
-# le jour du demenagement (INV-090), poses VIDES (une ligne vide est ignoree par gateway/config.py ;
-# absente, la passerelle prendrait son defaut de dev localhost:8001/8002).
+# 7 backends à interroger (le gateway trouve le leader via /health). NODEk_URL = IP Wireguard
+# 10.99.0.k = nodek (INV-204) : 1 = OVH, 2..5 = alarm-1..4, 6/7 = onsite-1/2.
 add_env NODE1_URL http://10.99.0.1:8000
-add_env NODE2_URL ""
-add_env NODE3_URL ""
+add_env NODE2_URL http://10.99.0.2:8000
+add_env NODE3_URL http://10.99.0.3:8000
 add_env NODE4_URL http://10.99.0.4:8000
 add_env NODE5_URL http://10.99.0.5:8000
 add_env NODE6_URL http://10.99.0.6:8000
@@ -257,4 +254,4 @@ say "  Smoketest 4G : sudo APN=orange bash scripts/smoketest-4g.sh"
 say "  Conformite au standard (INV-186, aussi chaque jour par le timer) : sudo alarm-node-check"
 say "  Supervision disque (timer déjà actif) : sudo /opt/alarm/disk-check.sh --dry-run    # seuils, sans email"
 say "                                          sudo /opt/alarm/disk-check.sh --test-email  # vérifie la chaîne SMTP"
-say "  (mêmes SMTP_* que le watchdog — requis aussi sur node3 : /opt/alarm/.env.prod.{node3,secrets})"
+say "  (mêmes SMTP_* que le watchdog — requis aussi sur OVH : /opt/alarm/.env.prod.{node1,secrets})"

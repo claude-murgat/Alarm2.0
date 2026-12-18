@@ -1,17 +1,18 @@
 #!/bin/bash
 # Wrapper de bring-up cluster Patroni en mode PROD cross-machine.
 #
-# Usage : ./scripts/start-prod-node.sh <3|4|5|6|7>
-#   (onsite-1/onsite-2, noeuds 1 et 2 : retires le jour du demenagement, INV-090)
-#   sur NODE3 cloud (10.99.0.1) : ./scripts/start-prod-node.sh 3
-#   sur alarm-1 (10.99.0.4)     : ./scripts/start-prod-node.sh 4   (non votant)
-#   sur alarm-2 (10.99.0.5)     : ./scripts/start-prod-node.sh 5   (non votant)
-#   sur alarm-3 (10.99.0.6)     : ./scripts/start-prod-node.sh 6   (voteur, Izeron)
-#   sur alarm-4 (10.99.0.7)     : ./scripts/start-prod-node.sh 7   (voteur, Izeron)
+# Usage : ./scripts/start-prod-node.sh <1|2|3|4|5|6|7>   (noeud N = WireGuard 10.99.0.N, INV-204)
+#   sur OVH (10.99.0.1)      : ./scripts/start-prod-node.sh 1   (votant)
+#   sur alarm-1 (10.99.0.2)  : ./scripts/start-prod-node.sh 2
+#   sur alarm-2 (10.99.0.3)  : ./scripts/start-prod-node.sh 3
+#   sur alarm-3 (10.99.0.4)  : ./scripts/start-prod-node.sh 4   (futur Izeron)
+#   sur alarm-4 (10.99.0.5)  : ./scripts/start-prod-node.sh 5   (futur Izeron)
+#   sur onsite-1 (10.99.0.6) : ./scripts/start-prod-node.sh 6   (votant)
+#   sur onsite-2 (10.99.0.7) : ./scripts/start-prod-node.sh 7   (votant)
 #
-# Voteurs etcd (INV-090) : 3, 6, 7 -> etcd + Patroni + backend.
-# Nœuds 4 et 5 NON VOTANTS : Patroni + backend seulement, AUCUN conteneur etcd local
-# (`up --no-deps patroni backend`). Ils utilisent les 3 etcd voteurs via WG, cf ETCD_HOSTS.
+# Votant etcd = noeud dont le .env.prod.nodeN liste nodeN= dans ETCD_INITIAL_CLUSTER (seule source, INV-204).
+# Non votant : Patroni + backend seulement, AUCUN conteneur etcd local (`up --no-deps patroni backend`) ;
+# il utilise les etcd votants via WG (ETCD_HOSTS).
 #
 # Pourquoi ce wrapper :
 # - Evite la confusion entre .env.node1 (DEV/CI mono-host) et .env.prod.node1
@@ -37,15 +38,14 @@ for arg in "$@"; do
     --build)
       MODE="build"  # explicite, meme si c'est le defaut
       ;;
-    [3-7])
+    [1-7])
       NODE="$arg"
       ;;
     *)
       echo "Argument inconnu : $arg"
-      echo "Usage : $0 [--pull|--build] <3|4|5|6|7>"
-      echo "  3 = NODE3 cloud (10.99.0.1), 6 = alarm-3 (10.99.0.6), 7 = alarm-4 (10.99.0.7) : voteurs etcd"
-      echo "  4 = alarm-1 (10.99.0.4), 5 = alarm-2 (10.99.0.5) : non votants, sans etcd local"
-      echo "  (1 et 2 = onsite-1/onsite-2 : retires le jour du demenagement)"
+      echo "Usage : $0 [--pull|--build] <1|2|3|4|5|6|7>"
+      echo "  N = WireGuard 10.99.0.N : 1 = OVH, 2 = alarm-1, 3 = alarm-2, 4 = alarm-3, 5 = alarm-4,"
+      echo "  6 = onsite-1, 7 = onsite-2 ; etcd local seulement si nodeN est dans ETCD_INITIAL_CLUSTER"
       echo "  --pull  : pull l'image depuis GHCR (PROD V1+, cf docs/CD_DESIGN.md §3)"
       echo "  --build : build l'image localement (defaut, retro-compat avant CD V1)"
       exit 1
@@ -53,19 +53,19 @@ for arg in "$@"; do
   esac
 done
 
-if [[ -z "${NODE:-}" || ! "$NODE" =~ ^[3-7]$ ]]; then
-  echo "Usage : $0 [--pull|--build] <3|4|5|6|7>"
+if [[ -z "${NODE:-}" || ! "$NODE" =~ ^[1-7]$ ]]; then
+  echo "Usage : $0 [--pull|--build] <1|2|3|4|5|6|7>"
   exit 1
 fi
 
 ENV_FILE=".env.prod.node${NODE}"
 PROJECT="node${NODE}"
 
-# Voteurs 3, 6, 7 : tous les services (etcd inclus), commande inchangee (tableaux vides).
-# Non votants 4 et 5 : Patroni + backend seuls, --no-deps -> jamais de conteneur etcd.
+# Votant (nodeN dans ETCD_INITIAL_CLUSTER de son .env, INV-204) : tous les services (etcd inclus), tableaux vides.
+# Non votant : Patroni + backend seuls, --no-deps -> jamais de conteneur etcd.
 SERVICES=()
 NO_DEPS=()
-if [[ "$NODE" =~ ^[45]$ ]]; then
+if ! grep -qE "^ETCD_INITIAL_CLUSTER=(.*,)?${PROJECT}=" "$ENV_FILE" 2>/dev/null; then
   SERVICES=(patroni backend)
   NO_DEPS=(--no-deps)
 fi

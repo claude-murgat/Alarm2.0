@@ -10,8 +10,7 @@ backends `:8000` du cluster.
 > **rien à voir** avec l'Alarme Murgat. Ne jamais toucher leurs vhosts ni leurs pairs.
 
 **Hors CI** : tout ce qui est décrit ici est **appliqué à la main** sur le VPS. Les fichiers de ce
-dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place ;
-`BalancerMember` d'onsite-1/2 retirés le jour du déménagement) :
+dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place) :
 rien ne vérifie qu'elles sont identiques au VPS ; faire un `diff` avant de s'en servir. Seul le côté
 nœud (`wg1`) est contrôlé chaque jour, par `alarm-node-check` (INV-186).
 
@@ -34,7 +33,7 @@ Le VPS fait suivre le trafic **entre tous ses clients** (`PostUp` iptables `FORW
 D'où **aucune règle ufw sur `wg1`** côté nœud : `ufw allow in on wg1` ouvrait SSH et le reste aux
 clients `.2` à `.4`. Le backend reste joignable : Docker publie `8000` sur `0.0.0.0`.
 
-NODE3 n'a pas de `wg1` : il est membre par son IP publique `51.210.105.102`.
+OVH (node1) n'a pas de `wg1` : il est membre par son IP publique `51.210.105.102`.
 
 ## Avant toute modification sur le VPS : sauvegarde
 

@@ -1,10 +1,10 @@
 #!/bin/bash
 # alarm-db-backup.sh [--restore-test] — sauvegarde logique de la base alarm_db (INV-191).
 #
-# Sur NODE3 (en `alarm`, groupe docker), lance par alarm-db-backup.timer (chaque jour vers 03:00 UTC) :
+# Sur OVH (node1, en `alarm`, groupe docker), lance par alarm-db-backup.timer (chaque jour vers 03:00 UTC) :
 #   1. vue du cluster (GET :8008/cluster) : un replica sain (streaming sur la timeline du leader,
-#      node3 d'abord), sinon le leader ; dump du replica en echec -> une tentative sur le leader ;
-#   2. pg_dump -Fc dans le conteneur local node3-patroni-1 (PostgreSQL 16) vers un temporaire,
+#      node1 d'abord), sinon le leader ; dump du replica en echec -> une tentative sur le leader ;
+#   2. pg_dump -Fc dans le conteneur local node1-patroni-1 (PostgreSQL 16) vers un temporaire,
 #      verifie par pg_restore --list, puis renomme alarm_db-<UTC>-<noeud>.dump ;
 #   3. retention 14 jours (jamais la plus recente), copie sur alarm-1 par SSH (WireGuard) de chaque sauvegarde
 #      qu'alarm-1 n'a pas (rattrapage apres une panne), meme retention.
@@ -18,11 +18,11 @@
 set -euo pipefail
 umask 077  # mots de passe haches, telephones : fichiers 0600, dossiers 0700
 
-NODE="${NODE:-node3}"
+NODE="${NODE:-node1}"  # OVH (INV-204 : noeud N = 10.99.0.N)
 PG_CONTAINER="${PG_CONTAINER:-${NODE}-patroni-1}"
 BACKUP_DIR="${BACKUP_DIR:-/var/lib/alarm/db-backup}"
-# Copie hors site : alarm-1 (node4, Beaufort). Meme dossier que STD_DB_BACKUP_DIR de standard.env.
-COPY_IP="${COPY_IP:-10.99.0.4}"
+# Copie hors site : alarm-1 (node2, Beaufort). Meme dossier que STD_DB_BACKUP_DIR de standard.env.
+COPY_IP="${COPY_IP:-10.99.0.2}"
 COPY_DIR="${COPY_DIR:-/var/lib/alarm/db-backup}"
 KEEP_DAYS=14
 MAILER="${MAILER:-/opt/alarm/send-alert-email.py}"
@@ -30,7 +30,7 @@ RESTORE_IMAGE="${RESTORE_IMAGE:-postgres:16-alpine}"
 # Remplies au premier demarrage du backend, jamais vides en service.
 RESTORE_TABLES="users escalation_config system_config"
 PGUSER="${PGUSER:-alarm}"
-NODE_IPS="10.99.0.1 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7"  # onsite-1/2 (.2/.3) retires le jour du demenagement
+NODE_IPS="10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7"
 NAME_RE='^alarm_db-[0-9]{8}T[0-9]{6}Z-node[0-9]+\.dump$'
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
 
@@ -95,7 +95,7 @@ rm -f "$BACKUP_DIR"/.alarm_db-*.tmp  # restes d'une sauvegarde interrompue (verr
 [[ -n "${PGPASSWORD:-}" ]] || fail "PGPASSWORD absent (/etc/alarm/db-backup.env, cf docs/CD_DESIGN.md §9quinquies)"
 export PGPASSWORD
 
-# Candidats « <nom> <hote> <port> <role> » : le meilleur replica sain (node3 d'abord, puis le plus petit
+# Candidats « <nom> <hote> <port> <role> » : le meilleur replica sain (node1 d'abord, puis le plus petit
 # lag), puis le leader. Pas de leader running -> exit 1.
 CANDIDATES_PY='
 import json, sys
@@ -113,7 +113,7 @@ for ip in $NODE_IPS; do
     | python3 -c "$CANDIDATES_PY" "$NODE" 2>/dev/null) && break
   VIEW=""
 done
-[[ -n "$VIEW" ]] || fail "aucun leader Patroni running dans la vue du cluster (GET :8008/cluster, 5 noeuds essayes)"
+[[ -n "$VIEW" ]] || fail "aucun leader Patroni running dans la vue du cluster (GET :8008/cluster, 7 noeuds essayes)"
 mapfile -t CANDIDATES <<< "$VIEW"
 
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -123,7 +123,7 @@ NAME=""
 TRIED=""
 for c in "${CANDIDATES[@]}"; do
   read -r member host port role <<< "$c"
-  # Membre local : lu dans son propre conteneur (ufw de NODE3 ne laisse pas le reseau Docker joindre
+  # Membre local : lu dans son propre conteneur (ufw d'OVH ne laisse pas le reseau Docker joindre
   # 10.99.0.1:5432, et rien ne passe par le WAN).
   [[ "$member" == "$NODE" ]] && { host=127.0.0.1; port=5432; }
   if [[ "$role" == leader && -z "$TRIED" ]]; then

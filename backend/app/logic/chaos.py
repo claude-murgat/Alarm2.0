@@ -17,7 +17,7 @@ def is_stale(status, minutes, n_nodes, created_at, claimed_at, started_at, now) 
 
 
 def expand_target(target: str, locations: dict) -> list:
-    """`"node4, site:beaufort"` -> noeuds sans doublon, ordre garde. Un site inconnu reste tel quel
+    """`"node2, site:beaufort"` -> noeuds sans doublon, ordre garde. Un site inconnu reste tel quel
     (refuse ensuite comme noeud inconnu)."""
     out = []
     for item in filter(None, (t.strip() for t in target.split(","))):
@@ -39,8 +39,8 @@ def check_request(nodes, mode, minutes, cluster, locations, voters, active_alarm
     hit = [n for n in nodes if n in voters]
     if len(hit) >= 2:
         return f"{', '.join(hit)} : quorum etcd perdu — refusé"
-    if mode == "netcut" and "node3" in nodes:
-        return "coupure réseau de node3 refusée : le runner et l'interface web y vivent"
+    if mode == "netcut" and "node1" in nodes:  # OVH (INV-204)
+        return "coupure réseau de node1 refusée : le runner et l'interface web y vivent"
     if active_alarms > 0:
         return "une alarme est en cours (active, escaladée ou acquittée)"
     if pending > 0:

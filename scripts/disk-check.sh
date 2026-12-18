@@ -6,8 +6,8 @@
 # alarm-disk-check.timer (toutes les 15 min) sur les 3 noeuds.
 #
 # POURQUOI : le 2026-06-22 le cluster Patroni est tombe (plus de leader, alarme
-# incapable de sonner) parce que du WAL a sature les disques de node1 (207 Go de
-# WAL -> 100%) et de node3 (cloud, 100%). PostgreSQL ne redemarrait plus. La panne
+# incapable de sonner) parce que du WAL a sature les disques d'onsite-1 (alors node1, 207 Go de
+# WAL -> 100%) et d'OVH (alors node3, 100%). PostgreSQL ne redemarrait plus. La panne
 # est restee SILENCIEUSE 2,5 jours faute de supervision disque. Ce check est ce
 # garde-fou manquant : alerter AVANT la saturation, sur les 3 noeuds.
 #

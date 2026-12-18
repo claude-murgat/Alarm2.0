@@ -76,7 +76,7 @@ wgchk(){
   if (( ts > 0 )); then hd="$4 il y a $age s"; else hd="aucune poignee de main avec $4"; fi
   chk "$5" "$hd (max $STD_WG_HANDSHAKE_MAX_AGE s)" [ "$fresh" = 1 ]
 }
-wgchk "$STD_WG_IFACE" "$wg_ip/24" "$STD_NODE3_PUBKEY" NODE3 wg0_node3
+wgchk "$STD_WG_IFACE" "$wg_ip/24" "$STD_OVH_PUBKEY" OVH wg0_ovh
 # Facade publique (INV-199) : wg1 a l'adresse du plan facade, VPS vu recemment, rien d'ouvert en entree sur
 # wg1 (le VPS relaie entre tous ses clients ; le backend 8000 reste joignable, publie par Docker).
 fip="?"; for e in $STD_FACADE_PLAN; do [ "${e%%=*}" = "$host" ] && fip=${e#*=}; done
@@ -108,8 +108,8 @@ else
     [ "$forced$real" != 10 ]
 fi
 
-# Copie des sauvegardes de la base (INV-191), sur la machine qui la recoit de NODE3 : temoin independant
-# de NODE3 (arrete, timer desactive : aucun email). Date de reception = mtime (renommee une fois complete).
+# Copie des sauvegardes de la base (INV-191), sur la machine qui la recoit d'OVH : temoin independant
+# d'OVH (arrete, timer desactive : aucun email). Date de reception = mtime (renommee une fois complete).
 if [ "$node" = "${STD_DB_BACKUP_COPY_NODE:-}" ]; then
   bt=$(find "$R$STD_DB_BACKUP_DIR" -maxdepth 1 -name 'alarm_db-*.dump' -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
   bt=${bt%.*}; [[ "$bt" =~ ^[0-9]+$ ]] || bt=0

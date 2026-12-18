@@ -1,6 +1,6 @@
 """INV-197 : apres chaque bascule planifiee et chaque redemarrage, le canary attend un backend primary.
 
-Incident 2026-11-13 : node3 (leader) bascule vers node1, qui tournait encore l'ancienne image (dernier du
+Incident 2026-11-13 : OVH (leader) bascule vers onsite-1, qui tournait encore l'ancienne image (dernier du
 passage) ; aucun backend ne s'est dit primary pendant 18 min, et le passage a continue. Decision du
 proprietaire : un backend primary en 60 s, sinon seconde bascule vers un autre replica sain, arret du
 passage et email, quoi qu'il arrive.
@@ -11,6 +11,9 @@ primary sur /health un tour de sondes apres sa promotion (boucle de 5 s du backe
 `stuck` (backend qui ne devient jamais primary) ; pendant ce premier tour, celui de l'ancien leader se dit
 encore primary (meme boucle de 5 s). Le faux `ssh` journalise `ssh <ip> <commande>` et execute la
 sauvegarde des logs (`docker logs`, faux) dans un dossier temporaire.
+
+Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N (OVH = node1, alarm-1 = node2, onsite-1/2 =
+node6/node7) ; sans --voters, les votants (1, 6, 7) sont lus dans les vrais `.env.prod.nodeN` (ALARM_DIR).
 """
 import json
 import os
@@ -23,9 +26,9 @@ import pytest
 # no_mutation : lance le vrai script bash, sans toucher backend/app/logic.
 pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "alarm-cd-canary.sh"
-# Jour du demenagement (INV-090) : node1/node2 retires, voteurs par defaut du canary 3, 6, 7.
-IP = {"node3": "10.99.0.1", "node4": "10.99.0.4", "node5": "10.99.0.5", "node6": "10.99.0.6", "node7": "10.99.0.7"}
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "alarm-cd-canary.sh"
+IP = {f"node{n}": f"10.99.0.{n}" for n in range(1, 8)}  # INV-204
 
 SSH = r"""#!/usr/bin/env bash
 for a in "$@"; do case "$a" in alarm@*) ip=${a#alarm@} ;; esac; done
@@ -105,7 +108,7 @@ def run(h, node, cluster, pending="", stuck=(), breaks=()):
     env = {k: v for k, v in os.environ.items() if not k.startswith("COV_CORE_")}
     env.update(H=str(h), PATH=f"{h / 'bin'}:{os.environ['PATH']}", IPS=json.dumps(IP),
                SWITCHOVER_TIMEOUT="2", PRIMARY_TIMEOUT="2", MAILER=str(h / "bin" / "mailer"),
-               CD_LOG_DIR=str(h / "logs"))
+               CD_LOG_DIR=str(h / "logs"), ALARM_DIR=str(REPO))
     p = subprocess.run(["bash", str(SCRIPT), "--node", str(node), "--soak", "0", "--api-base", "http://test",
                         "--gateway-key", "k", "--pending", pending],
                        env=env, capture_output=True, text=True, timeout=90)
@@ -133,10 +136,10 @@ def mail(h):
 
 def test_primary_soon_after_switchover_continues_as_before(h):
     """Cas normal : le backend du nouveau leader se dit primary au tour suivant -> etape inchangee."""
-    rc, calls, err = run(h, 3, [leader("node3"), member("node6", lag=10), member("node7"), member("node4")])
+    rc, calls, err = run(h, 1, [leader("node1"), member("node6", lag=10), member("node7"), member("node2")])
     assert rc == 0, err
-    assert switchovers(calls) == [("10.99.0.1", {"leader": "node3", "candidate": "node7"})]
-    assert idx(calls, "start-prod-node.sh --pull 3")
+    assert switchovers(calls) == [("10.99.0.1", {"leader": "node1", "candidate": "node7"})]
+    assert idx(calls, "start-prod-node.sh --pull 1")
     assert events(calls) == [("switchover", "success"), ("canary_start", "in_progress"),
                              ("canary_promoted", "success")]
     # Les events vont au nouveau primary (node7), pas a l'ancien leader.
@@ -146,28 +149,28 @@ def test_primary_soon_after_switchover_continues_as_before(h):
 
 def test_no_primary_after_switchover_second_switchover_to_new_image_then_stop(h):
     """Rejeu du 2026-11-13 : le nouveau leader (node7) ne devient jamais primary. Seconde bascule vers un
-    noeud deja sur la nouvelle image (node4, non votant) plutot que l'ancien leader node3 (pas redemarre)
+    noeud deja sur la nouvelle image (node2, non votant) plutot que l'ancien leader node1 (pas redemarre)
     ou node6 (encore a redemarrer) ; primary retrouve, mais le passage s'arrete quand meme."""
-    rc, calls, err = run(h, 3, [leader("node3"), member("node6"), member("node7"), member("node4")],
+    rc, calls, err = run(h, 1, [leader("node1"), member("node6"), member("node7"), member("node2")],
                          pending="6", stuck=("node7",))
     assert rc == 2, err
-    assert switchovers(calls) == [("10.99.0.1", {"leader": "node3", "candidate": "node7"}),
-                                  ("10.99.0.7", {"leader": "node7", "candidate": "node4"})]
+    assert switchovers(calls) == [("10.99.0.1", {"leader": "node1", "candidate": "node7"}),
+                                  ("10.99.0.7", {"leader": "node7", "candidate": "node2"})]
     assert not idx(calls, "start-prod-node"), calls
     # Logs du backend bloque sauves sur sa machine avant la seconde bascule.
     snap = idx(calls, "ssh 10.99.0.7 mkdir")
     assert snap and "docker logs --timestamps --tail 300 node7-backend-1" in calls[snap[0]]
     assert snap[0] < idx(calls, ":8008/switchover")[1]
     m = mail(h)
-    assert m.startswith("[ALARME-MURGAT] CD arrete : aucun backend primary apres la bascule de node3 vers node7")
-    assert "node7 -> node4" in m and "backend primary retrouve : http://10.99.0.4:8000" in m
+    assert m.startswith("[ALARME-MURGAT] CD arrete : aucun backend primary apres la bascule de node1 vers node7")
+    assert "node7 -> node2" in m and "backend primary retrouve : http://10.99.0.2:8000" in m
     assert events(calls) == [("switchover", "failure")]
     assert idx(calls, "mail ")[0] < idx(calls, "/api/deployments/events")[0]
 
 
 def test_no_primary_even_after_second_switchover_stop_and_email(h):
-    rc, calls, err = run(h, 3, [leader("node3"), member("node6"), member("node7"), member("node4")],
-                         pending="6", stuck=("node7", "node4"))
+    rc, calls, err = run(h, 1, [leader("node1"), member("node6"), member("node7"), member("node2")],
+                         pending="6", stuck=("node7", "node2"))
     assert rc == 2, err
     assert len(switchovers(calls)) == 2  # jamais de boucle
     assert not idx(calls, "start-prod-node") and not idx(calls, "compose"), calls
@@ -177,21 +180,21 @@ def test_no_primary_even_after_second_switchover_stop_and_email(h):
 
 def test_no_primary_after_restart_second_switchover_then_stop(h):
     """Cible replica : le redemarrage fait perdre son primary au leader node6 -> bascule vers node7, arret."""
-    rc, calls, err = run(h, 4, [leader("node6"), member("node7"), member("node3", lag=10), member("node4")],
+    rc, calls, err = run(h, 2, [leader("node6"), member("node7"), member("node1", lag=10), member("node2")],
                          breaks=("node6",))
     assert rc == 2, err
     assert len(idx(calls, "start-prod-node")) == 1
     assert switchovers(calls) == [("10.99.0.6", {"leader": "node6", "candidate": "node7"})]
     assert idx(calls, "start-prod-node")[0] < idx(calls, ":8008/switchover")[0]
     m = mail(h)
-    assert "aucun backend primary apres le redemarrage de node4" in m
+    assert "aucun backend primary apres le redemarrage de node2" in m
     assert "backend primary retrouve : http://10.99.0.7:8000" in m
     assert ("canary_promoted", "success") not in events(calls)
 
 
 def test_no_primary_before_restart_target_untouched(h):
     """Jamais de redemarrage tant qu'aucun backend n'ecrit : pas pret (exit 3), rien n'est touche."""
-    rc, calls, err = run(h, 4, [leader("node6"), member("node7"), member("node4")], stuck=("node6",))
+    rc, calls, err = run(h, 2, [leader("node6"), member("node7"), member("node2")], stuck=("node6",))
     assert rc == 3, err
     assert "aucun backend primary" in err
     assert not idx(calls, "start-prod-node") and not idx(calls, "docker logs") and not switchovers(calls)
@@ -202,15 +205,15 @@ def test_backend_logs_saved_before_recreate_last_10_kept(h):
     logs = h / "logs"
     logs.mkdir()
     for i in range(12):  # sauvegardes plus anciennes
-        f = logs / f"node4-202610{i + 1:02d}T000000Z.log"
+        f = logs / f"node2-202610{i + 1:02d}T000000Z.log"
         f.write_text("ancien")
         os.utime(f, (1_000_000 + i, 1_000_000 + i))
-    rc, calls, err = run(h, 4, [leader("node6"), member("node7"), member("node4")])
+    rc, calls, err = run(h, 2, [leader("node6"), member("node7"), member("node2")])
     assert rc == 0, err
-    snap = idx(calls, "ssh 10.99.0.4 mkdir")
-    assert snap and "docker logs --timestamps --tail 300 node4-backend-1" in calls[snap[0]]
-    assert snap[0] < idx(calls, "start-prod-node.sh --pull 4")[0]
+    snap = idx(calls, "ssh 10.99.0.2 mkdir")
+    assert snap and "docker logs --timestamps --tail 300 node2-backend-1" in calls[snap[0]]
+    assert snap[0] < idx(calls, "start-prod-node.sh --pull 2")[0]
     assert len(list(logs.iterdir())) == 10
     new = [p for p in logs.iterdir() if p.read_text() != "ancien"]
-    assert len(new) == 1 and re.fullmatch(r"node4-\d{8}T\d{6}Z\.log", new[0].name)
-    assert "log du backend (logs --timestamps --tail 300 node4-backend-1)" in new[0].read_text()
+    assert len(new) == 1 and re.fullmatch(r"node2-\d{8}T\d{6}Z\.log", new[0].name)
+    assert "log du backend (logs --timestamps --tail 300 node2-backend-1)" in new[0].read_text()

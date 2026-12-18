@@ -36,7 +36,7 @@ def _compose():
 
 
 def test_compose_etcd_compacts_its_history_every_hour_with_literal_values():
-    """Litteraux : aucun .env (prod node1-3, dev, CI, node6/7 du demenagement) ne peut les changer."""
+    """Litteraux : aucun .env (prod node1/6/7, dev, CI, node4/5 du demenagement) ne peut les changer."""
     env = _compose()["services"]["etcd"]["environment"]
     assert env["ETCD_AUTO_COMPACTION_MODE"] == "periodic"
     assert env["ETCD_AUTO_COMPACTION_RETENTION"] == "1h"
@@ -46,7 +46,7 @@ def test_compose_passes_etcd_hosts_to_the_backend_and_every_node_env_defines_it(
     env = _compose()["services"]["backend"]["environment"]
     assert "ETCD_HOSTS=${ETCD_HOSTS}" in env
     env_files = [*ROOT.glob(".env.prod.node*"), *ROOT.glob(".env.node*"), *ROOT.glob(".env.ci-w*"), ROOT / ".env.dev"]
-    assert len(env_files) == 11  # .env.prod.node3 a 7 (node1/node2 retires le jour du demenagement), 3 .env.node*, 2 ci, dev
+    assert len(env_files) == 13
     for path in env_files:
         hosts = [line.split("=", 1)[1] for line in path.read_text().splitlines() if line.startswith("ETCD_HOSTS=")]
         assert hosts and hosts[0].strip(), f"{path.name} sans ETCD_HOSTS"

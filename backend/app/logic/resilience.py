@@ -1,10 +1,11 @@
 """Logique pure : panneau resilience (INV-175) — ce que le systeme fait encore quand des noeuds
 ou des passerelles tombent.
 
-Topologie de prod (jour du demenagement, INV-090) : node3 OVH, node4/node5 Beaufort, node6/node7
-Izeron ; voteurs etcd node3, node6, node7 ; node3 seul relais entre les sites et facade publique de
-l'app ; passerelles alarm-3 (node6) et alarm-4 (node7) a Izeron, alarm-1 (node4) a Beaufort. Tout vient
-de SystemConfig (sites.py), rien n'est fige ici.
+Topologie de prod (noeud N = 10.99.0.N depuis le 2026-12-18, INV-204) : node1 OVH, node2/node3 Beaufort,
+node4/node5 Izeron (alarm-3/4), node6/node7 Izeron (onsite-1/2, « Legacy », bientot retires) ; voteurs etcd
+node1, node6, node7 (node1, node4, node5 apres le demenagement) ; node1 seul relais entre les sites et facade
+publique de l'app ; passerelles onsite-2 (sur node7) et alarm-1 (sur node2). Tout vient de SystemConfig
+(sites.py), sauf `public_nodes` (OVH) ; rien d'autre n'est fige ici.
 `alerted_by` (« Prevenu », 2026-11-10) : les emails que le code envoie aujourd'hui, qui les envoie et
 apres combien de temps. Sans leader, seul INV-170 part (de chaque noeud debout) ; le relais SMTP (Gmail,
 joint par l'acces Internet de chaque noeud) n'est coupe par aucun scenario.
@@ -31,7 +32,7 @@ class Topology:
     voters: frozenset
     relay: frozenset
     gateways: tuple
-    public_nodes: frozenset = frozenset({"node3"})
+    public_nodes: frozenset = frozenset({"node1"})  # OVH (INV-204)
     default_site: str = "izeron"
     retiring: frozenset = frozenset()  # retiring_nodes (INV-161) : scenario « Legacy debranche »
 
@@ -150,8 +151,6 @@ def default_scenarios(topo: Topology) -> list:
         out.append(Scenario("legacy_unplugged", f"Legacy débranché ({' + '.join(legacy)}) : ce que corrige le jour du déménagement",
                             frozenset(legacy)))
     for g in topo.gateways:
-        alone = sum(h.site == g.site for h in topo.gateways) == 1  # sinon une cle par passerelle (INV-193)
-        key = f"gateway_{g.site if alone else g.gateway_id}"
-        out.append(Scenario(key, f"Passerelle {_place(g.site)} ({g.gateway_id})",
+        out.append(Scenario(f"gateway_{g.site}", f"Passerelle {_place(g.site)} ({g.gateway_id})",
                             frozenset(), frozenset({g.gateway_id})))
     return [replace(s, untestable=not evaluate(topo, s).leader_possible) for s in out]

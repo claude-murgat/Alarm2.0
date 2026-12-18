@@ -4,13 +4,35 @@
 > [`STANDARD_MACHINE.md`](STANDARD_MACHINE.md)** — il prime sur ce document en cas de contradiction.
 > Gestes reproductibles : [`scripts/provision/`](../scripts/provision/README.md) ; conformité contrôlée
 > chaque jour par `alarm-node-check` (INV-186). Ce document garde le détail et l'historique des
-> premières installations (onsite-1, onsite-2, NODE3).
+> premières installations (onsite-1, onsite-2, OVH).
 >
 > **Standard de référence pour le provisioning des machines on-site du cluster Patroni.**
 > Si tu modifies une machine en prod, **mets à jour ce fichier dans le même commit** sinon
 > les machines divergeront silencieusement et le clone deviendra impossible.
 > Cette doc est vivante : section "Améliorations à venir" et `<!-- gotcha: -->` à
 > enrichir au fil des apprentissages.
+>
+> **Renumérotation du 2026-12-18** : nœud N = WireGuard `10.99.0.N` (nom Patroni/etcd, projet compose
+> `-p nodeN`, `.env.prod.nodeN`). Les machines, leurs IP LAN, leurs adresses façade `wg1` et leurs clés
+> WireGuard ne changent pas.
+>
+> | Nœud | WireGuard | Machine | Lieu | etcd | Avant le 2026-12-18 |
+> |---|---|---|---|---|---|
+> | node1 | `10.99.0.1` | OVH (`51.210.105.102`) | OVH | voteur | node3 (« NODE3 »), `.1` |
+> | node2 | `10.99.0.2` | alarm-1 | Beaufort | non votant | node4, `.4` |
+> | node3 | `10.99.0.3` | alarm-2 | Beaufort | non votant | node5, `.5` |
+> | node4 | `10.99.0.4` | alarm-3 | Izeron (à Beaufort jusqu'au déménagement) | non votant | node6, `.6` |
+> | node5 | `10.99.0.5` | alarm-4 | Izeron (idem) | non votant | node7, `.7` |
+> | node6 | `10.99.0.6` | onsite-1 | Izeron, « Legacy » | voteur | node1, `.2` |
+> | node7 | `10.99.0.7` | onsite-2 | Izeron, « Legacy » | voteur | node2, `.3` |
+>
+> Le rôle de voteur ne se déduit plus du numéro : nœud N est voteur si et seulement si son
+> `.env.prod.nodeN` cite `nodeN=` dans `ETCD_INITIAL_CLUSTER` (seule source, lue par `start-prod-node.sh`,
+> `alarm-cd-orchestrate.sh`, `alarm-cd-canary.sh` et `alarm-cd-rollback.sh`). La machine OVH n'est plus
+> appelée « NODE3 » : « OVH (node1) ». Les passages datés d'avant le 2026-12-18 (incidents, historique)
+> gardent l'ancienne numérotation.
+> Les sessions de provisioning de mai 2026 (§13, §15, §21, §22bis, §22ter) décrivent les machines
+> avec la numérotation de l'époque.
 
 ---
 
@@ -30,7 +52,8 @@ bases pour cluster et CD. La SIM7600 et la gateway sont en Phase 2 (séparée).
 ### Conventions
 
 - User d'admin/ops sur la machine : `alarm`
-- IP Wireguard internes : `10.99.0.1/24` (cloud), `10.99.0.2/24` (onsite-1), `10.99.0.3/24` (onsite-2)
+- IP Wireguard internes : nœud N = `10.99.0.N/24` depuis le 2026-12-18 (OVH = `.1`, alarm-1 à alarm-4 = `.2` à `.5`,
+  onsite-1 = `.6`, onsite-2 = `.7`) ; en mai 2026 : `.1` (cloud), `.2` (onsite-1), `.3` (onsite-2)
 - Hostname : `onsite-1.alarm.local`, `onsite-2.alarm.local` (historique) ; machines standard : `alarm-N`
   (plan complet : `STANDARD_MACHINE.md` §5)
 - Code & configs versionnées : repo `claude-murgat/Alarm2.0` cloné dans `/opt/alarm`
@@ -189,7 +212,7 @@ ssh alarm@<noeud> "sudo -n systemctl status alarm-cd-pull.timer"
 ssh alarm@<noeud> "sudo -n /usr/local/bin/alarm-chaos-net cut 1"   # attendu : usage, exit 2
 ```
 
-> NODE3 cloud OVH a historiquement `(ALL) NOPASSWD: ALL` (heritage du provisioning
+> OVH a historiquement `(ALL) NOPASSWD: ALL` (heritage du provisioning
 > cloud, cf §22ter). À aligner sur la whitelist `alarm-cd` à terme — ouvert dans
 > les "Points en attente avant prod" du §22ter.
 
@@ -375,7 +398,7 @@ sudo chmod 600 privatekey
 
 Config `/etc/wireguard/wg0.conf` (depuis template `infra/onsite/wg0.conf.example` adapté).
 
-**Onsite-2** : adresse `10.99.0.3/24`. Peers (placeholder tant que les autres nœuds n'existent
+**Onsite-2** (mai 2026 ; `10.99.0.7` depuis le 2026-12-18) : adresse `10.99.0.3/24`. Peers (placeholder tant que les autres nœuds n'existent
 pas) :
 - `10.99.0.1` (cloud / hors-site)
 - `10.99.0.2` (onsite-1)
@@ -471,14 +494,15 @@ directive utilisateur "on ne modifie pas la conf"). À remonter à l'utilisateur
 on s'arrête au cluster préparé mais désactivé.
 
 > **Mise à jour 2026-05-09 — résolution effective : option D (cf §22bis).**
-> En arrivant à 3 nœuds (onsite-2 + onsite-1 + NODE3 cloud) avec mesh Wireguard
+> En arrivant à 3 nœuds (onsite-2 + onsite-1 + OVH) avec mesh Wireguard
 > opérationnel, l'analyse a montré que les 3 options A/B/C supposaient implicitement
 > que le `docker-compose.yml` était cross-machine — ce qui n'était pas le cas (la
 > conf utilisait `host.docker.internal:238x`, donc mono-host). PR #51 a introduit
 > l'**option D = variabilisation de `docker-compose.yml`** avec `${ADVERTISE_HOST:?…}`
-> + fichiers `.env.prod.node{1,2,3}` qui injectent les IPs Wireguard `10.99.0.{1,2,3}`.
+> + fichiers `.env.prod.node{1,2,3}` qui injectent les IPs Wireguard `10.99.0.{1,2,3}`
+> (aujourd'hui `.env.prod.node1` à `7`, nœud N = `10.99.0.N`).
 > Bring-up cluster 3-way effectif le 2026-05-10 via `scripts/start-prod-node.sh`.
-> Détails et adaptations dans **§22bis** (résultat onsite-1) et **§22ter** (NODE3 cloud).
+> Détails et adaptations dans **§22bis** (résultat onsite-1) et **§22ter** (OVH).
 
 ### Cleanup post-essai
 
@@ -500,7 +524,7 @@ Tous les containers, volumes et networks de l'essai ont été supprimés.
 
 ## 16. Backup PostgreSQL — préparation
 
-> **2026-11-09** : en place, sous une autre forme : dump logique quotidien depuis NODE3, 14 jours,
+> **2026-11-09** : en place, sous une autre forme : dump logique quotidien depuis OVH, 14 jours,
 > copie sur alarm-1, test de restauration mensuel (INV-191, [`CD_DESIGN.md`](CD_DESIGN.md) §9quinquies).
 > Le plan pgBackRest ci-dessous (restauration à un instant donné) reste un projet ultérieur.
 
@@ -523,7 +547,7 @@ Détails dans `infra/onsite/pgbackrest/README.md` (à créer en phase d'activati
 
 - `prometheus-node-exporter` exposé uniquement sur l'interface Wireguard
 - Endpoint `/metrics` du backend (à vérifier)
-- Alerting centralisé côté NODE3 cloud (Grafana/Alertmanager)
+- Alerting centralisé côté OVH (Grafana/Alertmanager)
 
 ---
 
@@ -608,7 +632,7 @@ côté on-site → cluster en panne). Toujours :
 ### Décisions différées
 - [ ] DNS interne pour le mesh Wireguard : pas nécessaire à 3 nœuds, à reconsidérer au-delà
   ou si les IPs Wireguard changent souvent
-- [ ] Endpoint Wireguard public pour NODE3 cloud (DDNS / IP fixe) — à choisir avec
+- [ ] Endpoint Wireguard public pour OVH (DDNS / IP fixe) — à choisir avec
   l'hébergeur cloud
 
 ---
@@ -623,7 +647,7 @@ Suivre cette doc en remplaçant les valeurs marquées `<!-- onsite-2 -->` par le
 de la nouvelle machine. Spécifiquement :
 
 - IP machine, hostname (`onsite-2.alarm.local` → `onsite-1.alarm.local`)
-- IP Wireguard (`10.99.0.3` → `10.99.0.2`)
+- IP Wireguard (`10.99.0.3` → `10.99.0.2` en mai 2026 ; aujourd'hui `.7` → `.6`)
 - Clé SSH dédiée `~/.ssh/alarm_onsite_2` → `~/.ssh/alarm_onsite_1`
 - Clés Wireguard à régénérer
 - `alarm-bot.private-key.pem` (si runner self-hosted déployé sur cette machine — non en V1)
@@ -706,7 +730,8 @@ passerelle (`journalctl -u alarm-sms-gateway`), puis au plus un message 401 par 
   pointe plus sur le SIM7600 après un déplacement, le retirer de `/etc/alarm-gateway.env`
   (la détection automatique suffit).
 - ModemManager est masqué par `install.sh` sur chaque machine (§2.3).
-- Si `alarm-host-sync` tourne aussi sur NODE3 (OVH), la passerelle y est installée, inactive.
+- Si `alarm-host-sync` tourne aussi sur OVH (node1) avec l'installeur du site, la passerelle y est installée, inactive
+  (en pratique OVH utilise `infra/node1/install.sh`, sans passerelle, INV-141).
 
 ---
 
@@ -810,19 +835,19 @@ sur le tunnel).
 
 ### Mesh Wireguard 3-way (complété le 2026-05-09)
 
-NODE3 cloud (10.99.0.1, `51.210.105.102:50922`, provisionné le 2026-05-02) avait dans
-sa config les peers onsite-1 et onsite-2 mais **les onsite n'avaient pas NODE3** dans
+OVH (10.99.0.1, `51.210.105.102:50922`, provisionné le 2026-05-02) avait dans
+sa config les peers onsite-1 et onsite-2 mais **les onsite n'avaient pas OVH** dans
 leur `wg0.conf`. Asymétrie corrigée le 2026-05-09 :
 
-- Peer NODE3 (`PublicKey GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw=`,
+- Peer OVH (`PublicKey GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw=`,
   `Endpoint 51.210.105.102:51820`, `PersistentKeepalive 25`) ajouté dans `wg0.conf`
   de `onsite-1` et `onsite-2`.
 - `systemctl restart wg-quick@wg0` sur les 2 onsite, handshake établi en < 1 s.
 - Mesh 3-way bidirectionnel confirmé par 5 ping ICMP croisés (RTT < 1 ms en LAN,
   16,6 ms vers cloud OVH).
 - NAT site : les onsite sortent via `31.204.85.180` (router site), mappings ports
-  dynamiques. NODE3 apprend les endpoints via PersistentKeepalive — pas d'`Endpoint =`
-  déclaré côté NODE3 pour les onsite (correct).
+  dynamiques. OVH apprend les endpoints via PersistentKeepalive — pas d'`Endpoint =`
+  déclaré côté OVH pour les onsite (correct).
 - Tableau complet des handshakes dans `infra/onsite/peers.md`.
 
 ### Cluster Patroni
@@ -852,9 +877,9 @@ Voir §20 "Améliorations à venir" — applicable identiquement à onsite-1.
 
 ---
 
-## 22ter. Résultat de la session de provisioning NODE3 cloud (2026-05-09)
+## 22ter. Résultat de la session de provisioning OVH (2026-05-09)
 
-> **Cible** : NODE3 cloud OVH `51.210.105.102:50922` (port SSH custom OVH KB),
+> **Cible** : OVH `51.210.105.102:50922` (port SSH custom OVH KB),
 > WG `10.99.0.1`. **Différent des onsite** : VPS hébergé OVH, exposé Internet,
 > rôle hors-site dans la topologie 2 onsite + 1 cloud (cf §0).
 >
@@ -862,7 +887,7 @@ Voir §20 "Améliorations à venir" — applicable identiquement à onsite-1.
 > manquait, **les divergences observées vs procédure §3-§14 onsite, et les
 > adaptations à conserver pour les futurs cloud nodes.**
 
-### Specs constatées (machine NODE3, 51.210.105.102)
+### Specs constatées (machine OVH, 51.210.105.102)
 
 | Élément | Valeur | Note |
 |---|---|---|
@@ -927,7 +952,7 @@ Phase 1 OS/sécurité **déjà complète** (provisionnée hors-PR avant 2026-05-
 | §2 SIM7600 | Non applicable | Pas de port USB ni rôle gateway SMS/voix sur le cloud |
 | §6 reboot coordination | Identique mais OVH peut rebooter pour maintenance | Souscrire aux notifications OVH ; risque de perte simultanée du quorum si onsite reboote en même temps |
 | Hostname | Default OVH `vps-XXXXXX` conservé | Changement non critique ; peut affecter reverse DNS si activé. Conservation sûre |
-| §15 cluster | Identique avec `.env.prod.node3` | Variabilisation docker-compose (PR #51) supporte le cross-machine via WG |
+| §15 cluster | Identique avec `.env.prod.node3` (`.env.prod.node1` depuis le 2026-12-18) | Variabilisation docker-compose (PR #51) supporte le cross-machine via WG |
 
 ### Vérification end-to-end (extrait des tests §18 applicables)
 
@@ -956,12 +981,12 @@ Phase 1 OS/sécurité **déjà complète** (provisionnée hors-PR avant 2026-05-
   activation des services (le placeholder est suffisant pour le bring-up etcd/Patroni
   mais le backend FCM échouera en runtime).
 - [ ] **SMTP relay** : `SMTP_HOST=host.docker.internal` côté backend pointe sur le host,
-  qui n'a pas de mailhog/postfix sur NODE3. Définir un relais SMTP réel (postfix → SES /
+  qui n'a pas de mailhog/postfix sur OVH. Définir un relais SMTP réel (postfix → SES /
   Sendgrid / SMTP perso) avant prod, sinon les emails escalade ne partent pas.
 
 ### Sécurité du provisioning
 
-- Le mdp `alarm` sur NODE3 a été utilisé pendant cette session (sudo). Il **ne quitte pas
+- Le mdp `alarm` sur OVH a été utilisé pendant cette session (sudo). Il **ne quitte pas
   la VM provisioning** (jamais écrit en clair dans le repo).
 - Aucun NOPASSWD sudo configuré.
 - `/opt/alarm` cloné par `alarm` user, pas root → permissions correctes.
@@ -985,8 +1010,8 @@ de l'extérieur. Donc :
 - **`.env.dev` / `.env.node{1,2,3}`** : valeurs **non-secrètes** uniquement
   (configuration mono-host pour CI/dev). Les SECRET_KEY committées ici sont
   marquées `ci-dev-key-public-not-secret-XXXX`.
-- **`.env.prod.node{1,2,3}`** : configuration prod par-machine (IPs WG, ports,
-  cluster bootstrap) **sans secrets**.
+- **`.env.prod.node1` à `7`** : configuration prod par-machine (IPs WG, ports,
+  cluster bootstrap ; `ETCD_INITIAL_CLUSTER` dit aussi qui est voteur etcd) **sans secrets**.
 - **`.env.prod.secrets`** : GITIGNORED. Déposé à la main sur chaque machine
   dans `/opt/alarm/.env.prod.secrets` (mode `600`, owner `alarm`). Sourcé par
   `scripts/start-prod-node.sh` au bring-up et exporté vers l'env shell pour
@@ -995,17 +1020,17 @@ de l'extérieur. Donc :
 ### Procédure de déploiement initiale (par machine)
 
 ```bash
-# Sur la machine prod (onsite-1, onsite-2, ou NODE3 cloud) :
+# Sur la machine prod (OVH = node1, alarm-1 à alarm-4 = node2 à node5, onsite-1/2 = node6/node7) :
 cd /opt/alarm
 cp .env.prod.secrets.example .env.prod.secrets
 # Editer pour remplacer les <PLACEHOLDER> par les vraies valeurs
 # (a recuperer dans Bitwarden, NE PAS regenerer une nouvelle valeur differente
-# entre les 3 machines — toutes les 3 doivent avoir la MEME SECRET_KEY).
+# entre les machines — toutes doivent avoir la MEME SECRET_KEY).
 nano .env.prod.secrets   # ou vim, etc.
 chmod 600 .env.prod.secrets
 chown alarm:alarm .env.prod.secrets
 # Au bring-up suivant :
-./scripts/start-prod-node.sh <1|2|3>
+./scripts/start-prod-node.sh --pull <N>   # N = numero du noeud, 1 a 7
 ```
 
 > **CRITIQUE** : les 3 machines doivent partager la **même** SECRET_KEY pour
@@ -1076,11 +1101,11 @@ chown alarm:alarm .env.prod.secrets
   - Mesh Wireguard fonctionnel onsite-1 ↔ onsite-2 (RTT < 1 ms LAN)
   - Pubkey onsite-1 ajoutée à `peers.md`
 - **2026-05-09** : complétion mesh Wireguard 3-way + blocage docker-compose identifié
-  - Peer NODE3 (cloud OVH 51.210.105.102:51820, pubkey
+  - Peer OVH (cloud OVH 51.210.105.102:51820, pubkey
     `GDN64aY60tBSWKN4qA6GBd/JhistmDP2oF1qN0Xj9gw=`) ajouté dans wg0.conf de
     onsite-1 et onsite-2 avec `PersistentKeepalive=25`
   - 5 handshakes mesh confirmés bidirectionnels (LAN < 1 ms, cloud 16,6 ms)
-  - `peers.md` : NODE3 endpoint, table handshakes complète, note NAT site
+  - `peers.md` : OVH endpoint, table handshakes complète, note NAT site
   - Cluster bring-up reporté : `docker-compose.yml` mono-host, option D à faire
 - **2026-05-09 (suite)** : option D implémentée par variabilisation (PR #51 mergée)
   - `docker-compose.yml` : 4 occurrences `host.docker.internal` → `${ADVERTISE_HOST:-host.docker.internal}`
@@ -1088,13 +1113,13 @@ chown alarm:alarm .env.prod.secrets
     et endpoints en IPs Wireguard `10.99.0.{1,2,3}`
   - Création `scripts/start-prod-node.sh` (wrapper avec checks pré-bring-up)
   - Choix variabilisation vs overlay : single source of truth, rétrocompat par defaults
-- **2026-05-09 (suite 2)** : provisioning applicatif NODE3 cloud (cf §22ter)
-  - NODE3 avait Phase 1 OS/réseau/sécurité complète (sshd, ufw, fail2ban, chrony,
+- **2026-05-09 (suite 2)** : provisioning applicatif OVH (cf §22ter)
+  - OVH avait Phase 1 OS/réseau/sécurité complète (sshd, ufw, fail2ban, chrony,
     journald, sysctl, watchdog soft, wireguard) **mais pas Docker/git/clone**
   - Action : `apt install git`, install Docker (repo officiel), `usermod -aG docker alarm`,
     `git clone https://github.com/claude-murgat/Alarm2.0.git /opt/alarm`,
     placeholder `firebase-service-account.json`, `daemon.json` logging conforme §14
-  - `docker run hello-world` ✅ — NODE3 prêt pour bring-up cluster 3-way
+  - `docker run hello-world` ✅ — OVH prêt pour bring-up cluster 3-way
 - **2026-05-10** : bring-up cluster 3-way effectif + introduction §22quater (secrets hygiene)
   - `scripts/start-prod-node.sh {1,2,3}` lancés en parallèle sur les 3 machines :
     9 containers up (3 × etcd + patroni + backend), etcd 3-membres en quorum

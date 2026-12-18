@@ -105,7 +105,7 @@ def test_cd_state_dir_declared_only_by_alarm_units():
         assert 'mkdir -p "$STATE_DIR"' in (repo / "scripts" / script).read_text(), script
 
 
-# --- INV-141 etendu a NODE3 (2026-11-13) : installeur choisi par HOST_INSTALLER, verrou de l'orchestrateur ---
+# --- INV-141 etendu a OVH (2026-11-13) : installeur choisi par HOST_INSTALLER, verrou de l'orchestrateur ---
 
 def run_with(r, **extra):
     env = {**ENV, "REPO": str(r["work"]), "STATE_DIR": str(r["tmp"] / "state"), "TARGET_SHA": r["target"], **extra}
@@ -113,12 +113,12 @@ def run_with(r, **extra):
 
 
 def test_host_installer_replaces_the_site_installer(repos):
-    """NODE3 : le drop-in fixe HOST_INSTALLER ; l'installeur du site (pile modem, sudoers) n'est jamais lance."""
-    (repos["work"] / "fake-node3.sh").write_text('echo "NODE3-INSTALLER $1"\n')  # non suivi : garde au checkout
-    p = run_with(repos, HOST_INSTALLER="fake-node3.sh")
+    """OVH (node1) : le drop-in fixe HOST_INSTALLER ; l'installeur du site (pile modem, sudoers) n'est jamais lance."""
+    (repos["work"] / "fake-ovh.sh").write_text('echo "OVH-INSTALLER $1"\n')  # non suivi : garde au checkout
+    p = run_with(repos, HOST_INSTALLER="fake-ovh.sh")
     assert p.returncode == 0, p.stderr
     assert git(repos["work"], "rev-parse", "HEAD") == repos["target"]
-    assert "NODE3-INSTALLER --auto" in p.stdout.splitlines()
+    assert "OVH-INSTALLER --auto" in p.stdout.splitlines()
     assert "INSTALL" not in p.stdout.splitlines()
 
 
