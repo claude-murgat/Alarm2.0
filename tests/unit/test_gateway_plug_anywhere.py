@@ -578,3 +578,11 @@ def test_modem_poll_follows_the_server_then_falls_back_to_env(gw, monkeypatch, f
         t.run()
     assert gw.sleeps == [1, 1, 1, 3, 3, 3]
     assert {state for _, state in posts} == {"closed"}
+
+
+def test_install_sh_gateway_urls_are_the_5_nodes():
+    """INV-182, jour du demenagement (INV-090) : onsite-1/2 (node6/node7, 10.99.0.6/.7) retires. install.sh n'ajoute
+    plus NODE6_URL / NODE7_URL (absents = vides pour config.py, ignores) ; NODEk_URL = nodek = 10.99.0.k (INV-204)."""
+    install = (GW.parent / "infra" / "onsite" / "install.sh").read_text().splitlines()
+    urls = dict(line.split()[1:3] for line in install if line.startswith("add_env NODE"))
+    assert urls == {f"NODE{n}_URL": f"http://10.99.0.{n}:8000" for n in range(1, 6)}

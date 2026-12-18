@@ -22,7 +22,7 @@
 #
 # Apres ce workflow, le timer pull sur les 3 noeuds (PR 3) detectera le nouveau
 # digest distant dans les 5 min et fera le pull. L'orchestrateur (PR 9, V1.5)
-# lance auto le canary 1 -> 5 -> 4 -> 3 -> 2 -> 7 -> 6 dans les 2 min suivantes.
+# lance auto le canary 1 -> 5 -> 4 -> 3 -> 2 dans les 2 min suivantes.
 #
 # Securite (garde provenance) : §2 du doc dit "tout merger sur master peut
 # promouvoir". Le bot IA `alarm-murgat-bot[bot]` ne merge JAMAIS sans `ai:approved`
@@ -311,8 +311,8 @@ jobs:
             echo ""
             echo "### Etape suivante (automatique V1.5)"
             echo "- Timer pull (5 min) sur les 3 noeuds detecte le nouveau digest et pull"
-            echo "- Timer orchestrate (2 min) sur OVH lance canary 1 -> 5 -> 4 -> 3 -> 2 -> 7 -> 6 (soak 2 min/noeud)"
+            echo "- Timer orchestrate (2 min) sur OVH lance canary 1 -> 5 -> 4 -> 3 -> 2 (soak 2 min/noeud)"
             echo "- Auto-rollback (cf §5 doc) si soak rouge sur n'importe quel noeud"
             echo ""
-            echo "ETA : OVH (node1) annonce la version ~2-9 min apres ce workflow (pull 5 min, tick 2 min), les 7 noeuds ~20-30 min."
+            echo "ETA : OVH (node1) annonce la version ~2-9 min apres ce workflow (pull 5 min, tick 2 min), les 5 noeuds ~15-25 min."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -7,8 +7,8 @@ import os
 import socket
 
 # URLs des noeuds backend (cluster Patroni). En prod (/etc/alarm-gateway.env), NODEk_URL = http://10.99.0.k:8000
-# = nodek (INV-204 : 1 = OVH, 2..5 = alarm-1..4, 6/7 = onsite-1/2). NODE4 a NODE7 optionnels : vides par defaut,
-# ignores dans ALL_NODE_URLS (dev/CI inchanges : localhost:8000-8002).
+# = nodek (INV-204 : 1 = OVH, 2..5 = alarm-1..4 ; 6/7 = onsite-1/2, retires le jour du demenagement). NODE4 a NODE7
+# optionnels : vides par defaut, ignores dans ALL_NODE_URLS (dev/CI inchanges : localhost:8000-8002).
 NODE1_URL = os.getenv("NODE1_URL", "http://localhost:8000")
 NODE2_URL = os.getenv("NODE2_URL", "http://localhost:8001")
 NODE3_URL = os.getenv("NODE3_URL", "http://localhost:8002")

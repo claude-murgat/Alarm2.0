@@ -1,13 +1,13 @@
 #!/bin/bash
-# alarm-cd-orchestrate.sh — chaine canary 1 -> 5 -> 4 -> 3 -> 2 -> 7 -> 6 automatique (V1.5).
+# alarm-cd-orchestrate.sh — chaine canary 1 -> 5 -> 4 -> 3 -> 2 automatique (V1.5).
 #
 # Cf docs/CD_DESIGN.md §4 (ordre canary) et §8 (plan PR 9 — "promotion canary
-# auto apres soak vert"). Wraps alarm-cd-canary.sh pour les 7 noeuds en sequence,
+# auto apres soak vert"). Wraps alarm-cd-canary.sh pour les 5 noeuds en sequence,
 # halt immediat sur le premier echec (l'auto-rollback du noeud cible est gere
 # par alarm-cd-canary.sh -> alarm-cd-rollback.sh).
 #
 # Tourne via timer systemd `alarm-cd-orchestrate.timer` sur OVH (node1)
-# (le seul noeud qui voit les 7 cibles via le mesh WG). Le timer est livre
+# (le seul noeud qui voit les 5 cibles via le mesh WG). Le timer est livre
 # **disable** par defaut — l'operateur l'active explicitement apres avoir
 # valide 5 cycles canary manuels (cf §4 doc "V1.5 a activer apres 5
 # deploiements clean").
@@ -16,7 +16,7 @@
 #   - Etat par noeud : /var/lib/alarm/cd/node<N>.digest = digest deploye avec
 #     succes sur node<N> (ecrit apres son canary OK). Un noeud deja au digest
 #     courant de :stable (cache local d'OVH) est saute.
-#   - Les 7 noeuds au digest courant -> no-op silencieux (95 % des ticks) : ni verrou,
+#   - Les 5 noeuds au digest courant -> no-op silencieux (95 % des ticks) : ni verrou,
 #     ni SSH, ni sonde /health, aucun log (tick 2 min depuis le 2026-11-09).
 #   - Noeud injoignable (SSH) -> WARN, reporte au prochain passage, la chaine
 #     CONTINUE avec les suivants. Un votant etcd (VOTERS, lus dans les .env.prod.nodeN) n'est redemarre que
@@ -26,7 +26,7 @@
 #     -> reporte comme un injoignable ; un votant reporte
 #     reporte aussi les votants suivants du passage.
 #   - Etat global /var/lib/alarm/cd/orchestrate.state : <digest>\t<outcome>\t<ts>,
-#     outcome = success (7 noeuds a jour) | partial (noeuds en attente, repris
+#     outcome = success (5 noeuds a jour) | partial (noeuds en attente, repris
 #     au tick suivant, SANS cooldown) | failure (un canary a fail).
 #   - Meme digest + outcome=failure + cooldown < 1 h -> skip (anti-boucle si
 #     :stable est casse).
@@ -34,9 +34,9 @@
 #     passage tout de suite, au plus MAX_PASSES par tick (2026-11-09).
 #
 # Pre-requis (cf docs/CD_DESIGN.md §3 + §4) :
-#   - alarm-cd-pull.timer actif sur les 7 noeuds (pour que les images soient
+#   - alarm-cd-pull.timer actif sur les 5 noeuds (pour que les images soient
 #     en cache local AVANT l'orchestration).
-#   - Cle SSH alarm@10.99.0.{1..7} fonctionnelle depuis OVH (un noeud
+#   - Cle SSH alarm@10.99.0.{1..5} fonctionnelle depuis OVH (un noeud
 #     injoignable est reporte, il ne bloque plus les autres).
 #   - GATEWAY_KEY definie via /etc/alarm/cd.env (lu par le unit systemd).
 #
@@ -72,15 +72,14 @@ MAX_PASSES=3
 # ~10 min de deploiement au lieu de ~35) ; toujours un noeud a la fois, rollback auto conserve.
 SOAK="${SOAK:-120}"
 # Ordre canary fige (INV-167, noeud N = WireGuard 10.99.0.N depuis le 2026-12-18, INV-204) : OVH (node1,
-# cloud, le moins critique) -> les non votants etcd du plus recent au plus ancien, node5 alarm-4, node4 alarm-3,
-# node3 alarm-2, node2 alarm-1 (un echec n'entame pas le quorum) -> onsite-2 (node7, Celeron, maillon faible)
-# -> onsite-1 (node6, i5, le plus puissant et souvent primary). Le dernier recoit --chain-end : son
-# canary_promoted = fin de chaine (email « Deploiement complet », backend/app/api/deployments.py).
+# cloud) -> alarm-4 (node5), alarm-3 (node4) -> alarm-2 (node3), alarm-1 (node2). Jour du demenagement
+# (INV-090) : onsite-2 (node7) et onsite-1 (node6) retires, plus deployes ; meme ordre qu'avant sans eux.
+# Le dernier (node2) recoit --chain-end : son canary_promoted = fin de chaine (email « Deploiement complet »,
+# backend/app/api/deployments.py).
 # Cf §4 doc — justification de l'ordre. Le leader Patroni passe avant-dernier (INV-197, plus bas).
-NODES_ORDER=(1 5 4 3 2 7 6)
+NODES_ORDER=(1 5 4 3 2)
 # Votants etcd (INV-090/204) : nodeN est votant si son .env.prod.nodeN liste nodeN= dans ETCD_INITIAL_CLUSTER
-# (seule source, lue dans le depot local d'OVH). Le jour du demenagement, seuls les .env.prod.nodeN et
-# NODES_ORDER changent (docs/REPLACE_ONSITE_NODE.md). Aucun votant lu -> exit 1 plus bas (sans eux, plus de garde
+# (seule source, lue dans le depot local d'OVH) : node1, node4, node5 depuis le jour du demenagement. Aucun votant lu -> exit 1 plus bas (sans eux, plus de garde
 # de quorum).
 ALARM_DIR="${ALARM_DIR:-/opt/alarm}"
 VOTERS=()
@@ -95,12 +94,12 @@ log() {
   echo "[alarm-cd-orchestrate] $*" >&2
 }
 
-# Decouvre le leader Patroni via GET /health role=primary sur les 7 IPs WG.
+# Decouvre le leader Patroni via GET /health role=primary sur les 5 IPs WG.
 # POST /api/deployments/events (par canary) requiert le leader (replicas -> 503).
 # Sans ce bloc, --api-base default = 10.99.0.1 = OVH souvent replica.
 discover_leader() {
   local ip role
-  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5; do
     role=$(curl -fsS --max-time 3 "http://${ip}:8000/health" 2>/dev/null \
       | python3 -c "import sys,json;print(json.load(sys.stdin).get('role',''))" 2>/dev/null \
       || echo "")
@@ -138,7 +137,7 @@ for NODE in "${NODES_ORDER[@]}"; do
 done
 is_todo() { [[ " ${TODO[*]} " == *" $1 "* ]]; }
 
-# No-op : les 7 noeuds sont deja au digest courant.
+# No-op : les 5 noeuds sont deja au digest courant.
 if (( ${#TODO[@]} == 0 )); then
   # Pas de log par tour (idem Q6.1 doc — 95 % des tours sont des no-op).
   exit 0
@@ -206,7 +205,7 @@ if [[ -z "$API_BASE" ]]; then
 fi
 
 # Leader Patroni deploye en avant-dernier (INV-197) : a son tour, les autres noeuds tournent deja la nouvelle
-# image et sa bascule (INV-187) va vers l'un d'eux. Le dernier (node6) reste la fin de chaine (canary_promoted
+# image et sa bascule (INV-187) va vers l'un d'eux. Le dernier (node2) reste la fin de chaine (canary_promoted
 # = deploiement complet). 2026-11-13 : OVH leader, premier, avait bascule vers onsite-1 encore sur l'ancienne image.
 for i in "${!TODO[@]}"; do
   if [[ "10.99.0.${TODO[i]}" == "$LEADER_IP" ]] && (( i < ${#TODO[@]} - 2 )); then
@@ -324,7 +323,7 @@ if (( ${#PENDING[@]} > 0 )); then
   log "Chaine canary partielle : $LOCAL_DIGEST deploye, en attente : ${PENDING[*]} (repris au prochain passage, sans cooldown)"
   printf '%s\t%s\t%s\n' "$LOCAL_DIGEST" "partial" "$NOW" > "$STATE_FILE"
 else
-  log "Chaine canary complete : $LOCAL_DIGEST deploye sur les 7 noeuds"
+  log "Chaine canary complete : $LOCAL_DIGEST deploye sur les ${#NODES_ORDER[@]} noeuds"
   printf '%s\t%s\t%s\n' "$LOCAL_DIGEST" "success" "$NOW" > "$STATE_FILE"
 fi
 

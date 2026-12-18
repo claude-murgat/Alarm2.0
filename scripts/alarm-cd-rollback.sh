@@ -38,10 +38,10 @@ while [[ $# -gt 0 ]]; do
     --trigger)     TRIGGER="$2"; shift 2 ;;
     -h|--help)
       cat <<'HELP'
-Usage : alarm-cd-rollback.sh --node <1-7> [options]
+Usage : alarm-cd-rollback.sh --node <1-5> [options]
 
 Options :
-  --node <1-7>       Noeud cible (requis).
+  --node <1-5>       Noeud cible (requis, onsite-1/2 = 6/7 retires le jour du demenagement).
   --image <name>     Image a rollback (default: alarm-backend ; pas alarm-patroni
                      par defaut, cf §5 doc — Postgres rollback trop risque).
   --api-base <url>   API backend pour POST events.
@@ -54,7 +54,7 @@ HELP
   esac
 done
 
-if [[ -z "$NODE" || ! "$NODE" =~ ^[1-7]$ ]]; then
+if [[ -z "$NODE" || ! "$NODE" =~ ^[1-5]$ ]]; then
   echo "ERREUR : --node requis" >&2
   exit 1
 fi
@@ -75,12 +75,12 @@ fi
 
 log() { echo "[rollback-$NODE_NAME] $*" >&2; }
 
-# Decouvre le leader Patroni via GET /health role=primary sur les 7 IPs WG.
+# Decouvre le leader Patroni via GET /health role=primary sur les 5 IPs WG.
 # POST /api/deployments/events requiert le leader (replicas -> 503 'replica').
 # Quand appele depuis canary.sh, --api-base est deja resolu -> on skip ce bloc.
 discover_leader() {
   local ip role
-  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7; do
+  for ip in 10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5; do
     role=$(curl -fsS --max-time 3 "http://${ip}:8000/health" 2>/dev/null \
       | python3 -c "import sys,json;print(json.load(sys.stdin).get('role',''))" 2>/dev/null \
       || echo "")

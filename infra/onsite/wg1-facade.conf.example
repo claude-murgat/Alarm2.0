@@ -8,7 +8,7 @@
 # 10.99.0.0/24 vs 10.200.0.0/24).
 #
 # Adresses internes façade (plan complet : peers.md, STD_FACADE_PLAN de standard.env) :
-#   10.200.0.5 / .6 = onsite-1 / onsite-2 (cet exemple : onsite-2)
+#   10.200.0.5 / .6 = onsite-1 / onsite-2, retirés le jour du déménagement (cet exemple : onsite-2, historique)
 #   10.200.0.7 à .10 = alarm-1 à alarm-4
 # Sert https://alarme.charlesmurgat.com (INV-199, infra/facade/).
 #

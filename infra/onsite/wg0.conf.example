@@ -1,6 +1,10 @@
 # /etc/wireguard/wg0.conf — Alarme Murgat onsite mesh
 # Cf. docs/PROVISIONING_ONSITE.md §13
 #
+# HISTORIQUE : modele d'onsite-1/onsite-2 (node6/node7, 10.99.0.6/.7), retires le jour du demenagement (INV-090).
+# Une machine standard (alarm-1 a alarm-4) a son wg0 genere par scripts/provision/20-wireguard-node.sh (OVH seul
+# pair, relais 10.99.0.0/24) ; pairs LAN alarm-1 <-> alarm-2 et alarm-3 <-> alarm-4 : infra/onsite/peers.md.
+#
 # Adresses internes Wireguard (privées, hardcodées) : nœud N = 10.99.0.N (renumérotation du 2026-12-18,
 # table complète dans infra/onsite/peers.md) :
 #   10.99.0.1  = node1 OVH (hors-site, relais)

@@ -42,9 +42,10 @@ def start_patroni(tmp_path, node):
     return yaml.safe_load((tmp_path / "patroni.yml").read_text()), (tmp_path / "argv").read_text().split()
 
 
-@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5])
 def test_patroni_starts_with_the_failover_priority_of_its_node(tmp_path, node):
-    """node1 (OVH) a 2, les 6 autres 1 (defaut de Patroni ; 0 voudrait dire jamais promu)."""
+    """node1 (OVH) a 2, les 4 autres 1 (defaut de Patroni ; 0 voudrait dire jamais promu). node6/node7 (onsite-1/2)
+    retires le jour du demenagement (INV-090)."""
     config, argv = start_patroni(tmp_path, node)
     assert config.pop("tags") == {"failover_priority": 2 if node == 1 else 1}
     assert config == yaml.safe_load(BASE.read_text())  # le reste de patroni.yml, inchange

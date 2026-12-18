@@ -52,7 +52,7 @@ def test_unready_target_exits_3_without_touching_the_node(h, flag, msg):
     assert not any("start-prod-node" in c or "compose" in c or " tag " in c for c in log), log
 
 
-@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5])
 def test_each_node_targets_wireguard_10_99_0_n(h, node):
     """INV-204 (renumerotation du 2026-12-18) : noeud N = 10.99.0.N, sans cas particulier (avant : node1 = .2,
     node2 = .3, node3 = .1)."""
@@ -60,3 +60,11 @@ def test_each_node_targets_wireguard_10_99_0_n(h, node):
     rc, _, err = run(h, node)
     assert rc == 3, err
     assert f"SSH vers alarm@10.99.0.{node} echoue" in err
+
+
+@pytest.mark.parametrize("node", [6, 7])
+def test_onsite_nodes_refused_after_move_day(h, node):
+    """Jour du demenagement (INV-090) : onsite-1/2 (node6/node7) retires, le canary refuse sans aucun SSH."""
+    rc, log, err = run(h, node)
+    assert rc == 1, err
+    assert log == []

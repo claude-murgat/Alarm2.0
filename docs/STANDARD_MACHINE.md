@@ -127,12 +127,12 @@ NetworkManager) ; noyau 6.12. Pas de LVM : décision du standard, le §10 de `PR
 |---|---|---|---|---|---|---|---|
 | alarm-1 | node2 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.2 | `beaufort` | Beaufort | non votant |
 | alarm-2 | node3 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.3 | `beaufort` | Beaufort | non votant |
-| alarm-3 | node4 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.4 | `izeron` | Beaufort jusqu'au déménagement | non votant (voteur le jour du déménagement, INV-090) |
-| alarm-4 | node5 | 172.16.1.121/16 | 172.16.0.1 | 10.99.0.5 | `izeron` | Beaufort jusqu'au déménagement | non votant (idem) |
+| alarm-3 | node4 | **192.168.1.120/24** (172.16.1.120/16 à Beaufort avant le déménagement) | 192.168.1.1 | 10.99.0.4 | `izeron` | Izeron | **voteur** (depuis le jour du déménagement, INV-090) |
+| alarm-4 | node5 | **192.168.1.121/24** (172.16.1.121/16 avant) | 192.168.1.1 | 10.99.0.5 | `izeron` | Izeron | **voteur** (idem) |
 
 Hors standard, pour mémoire : OVH (node1, 51.210.105.102, 10.99.0.1), voteur et relais WireGuard ;
 onsite-1 (node6, 192.168.1.50, 10.99.0.6) et onsite-2 (node7, 192.168.1.51, 10.99.0.7) à Izeron,
-voteurs. Avant le 2026-12-18 : onsite-1/2 = node1/node2 (`.2`/`.3`), OVH = node3 (`.1`, « NODE3 »),
+voteurs jusqu'au jour du déménagement, puis retirés (`docs/REPLACE_ONSITE_NODE.md`, « Jour du déménagement »). Avant le 2026-12-18 : onsite-1/2 = node1/node2 (`.2`/`.3`), OVH = node3 (`.1`, « NODE3 »),
 alarm-1 à alarm-4 = node4 à node7 (`.4` à `.7`). Le rôle etcd suit `ETCD_INITIAL_CLUSTER` du
 `.env.prod.nodeN` (voteur si `nodeN=` y figure), pas le numéro. Le plan machine → nœud → IP WireGuard → site est la variable `STD_PLAN` de
 `standard.env` (les scripts de provisioning refusent une machine qui n'y est pas). Les IP LAN
@@ -147,8 +147,9 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 - **WireGuard** `wg0` : `10.99.0.N/24`, port 51820, MTU 1280, clé privée
   `/etc/wireguard/prod-privatekey`, **OVH (node1) seul pair** (`STD_OVH_PUBKEY`, `STD_OVH_ENDPOINT` =
   `51.210.105.102:51820`, `AllowedIPs = 10.99.0.0/24`, `PersistentKeepalive = 25`) : tout passe par le relais OVH, rien à
-  retoucher quand la machine change de LAN ou de site. Écart historique toléré : alarm-1 et alarm-2
-  ont en plus un pair LAN direct l'un vers l'autre (piège §9.3). Clés publiques :
+  retoucher quand la machine change de LAN ou de site. Exception voulue, par site : alarm-1 ↔ alarm-2
+  (Beaufort) et alarm-3 ↔ alarm-4 (Izeron, posé le jour du déménagement, INV-090 : sans lui, OVH en panne
+  sépare les deux voteurs d'Izeron) ont en plus un pair LAN direct l'un vers l'autre (piège §9.3). Clés publiques :
   [`infra/onsite/peers.md`](../infra/onsite/peers.md).
 - **ufw** actif, entrée refusée par défaut ; ouverts : SSH (22) et backend (8000) depuis le LAN du
   site, SSH depuis `10.99.0.0/24` (orchestrateur CD), WireGuard 51820/udp, tout sur `wg0`.
@@ -255,7 +256,8 @@ en NVRAM. `90-uefi-repair.sh` retire chaque entrée « Windows Boot Manager » d
 `dpkg_audit`).
 
 ### 9.3. Échange d'IP ou de câbles : endpoints WireGuard LAN périmés
-alarm-1 et alarm-2 ont un pair WireGuard LAN direct l'un vers l'autre (`Endpoint = 172.16.1.x:51820`).
+alarm-1 et alarm-2 ont un pair WireGuard LAN direct l'un vers l'autre (`Endpoint = 172.16.1.x:51820`), de même
+qu'alarm-3 et alarm-4 à Izeron (`192.168.1.120` / `.121`) depuis le jour du déménagement.
 Après un changement d'adresse (alarm-1 passée de .120 à .118 le 2026-11-04, puis un échange de câbles
 alarm-2 ↔ alarm-3), ce pair visait toujours l'ancienne adresse, désormais celle d'**une autre
 machine** : le lien direct n'est plus fiable (le relais OVH, lui, suit tout seul par le roaming

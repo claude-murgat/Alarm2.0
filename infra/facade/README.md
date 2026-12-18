@@ -10,7 +10,8 @@ backends `:8000` du cluster.
 > **rien à voir** avec l'Alarme Murgat. Ne jamais toucher leurs vhosts ni leurs pairs.
 
 **Hors CI** : tout ce qui est décrit ici est **appliqué à la main** sur le VPS. Les fichiers de ce
-dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place) :
+dossier sont des copies de référence (état du 2026-11-24, reconstituées après la mise en place ;
+`BalancerMember` d'onsite-1/2 retirés le jour du déménagement) :
 rien ne vérifie qu'elles sont identiques au VPS ; faire un `diff` avant de s'en servir. Seul le côté
 nœud (`wg1`) est contrôlé chaque jour, par `alarm-node-check` (INV-186).
 
@@ -73,7 +74,9 @@ Convention : `/root/apache-backup-*`. Retour arrière : recopier depuis `$B`, pu
 
 1. **VPS** : supprimer sa ligne `BalancerMember`, `apache2ctl configtest && systemctl reload apache2`
    (d'abord : plus aucune requête ne lui est envoyée).
-2. **VPS** : supprimer son `[Peer]` de `/etc/wireguard/wg0.conf`, `wg syncconf wg0 <(wg-quick strip wg0)`.
+2. **VPS** : supprimer son `[Peer]` de `/etc/wireguard/wg0.conf` (bloc trouvé par sa clé publique, cherchée avec
+   `re.escape` : les clés contiennent `+` et `/`), `wg syncconf wg0 <(wg-quick strip wg0)`, puis comparer
+   `wg-quick strip wg0` et `wg showconf wg0` (le fichier doit être ce qui tourne).
 3. **PR** : retirer la ligne de ce dossier et de `infra/onsite/peers.md` (adresse jamais réattribuée).
 
 ## Certificat

@@ -1,8 +1,9 @@
-"""INV-167 / INV-204 : `start-prod-node.sh` accepte les 7 noeuds de prod ; les non votants ne lancent que
+"""INV-167 / INV-204 : `start-prod-node.sh` accepte les 5 noeuds de prod ; les non votants ne lancent que
 Patroni + backend, jamais de conteneur etcd.
 
-Renumerotation du 2026-12-18 (INV-204) : noeud N = WireGuard 10.99.0.N ; votants etcd node1 (OVH), node6,
-node7 (onsite-1/2), lus dans `ETCD_INITIAL_CLUSTER` du `.env.prod.nodeN` (seule source), plus dans le numero.
+Renumerotation du 2026-12-18 (INV-204) : noeud N = WireGuard 10.99.0.N ; votants etcd lus dans
+`ETCD_INITIAL_CLUSTER` du `.env.prod.nodeN` (seule source), plus dans le numero. Etat final du jour du
+demenagement (INV-090) : votants node1 (OVH), node4, node5 (alarm-3/4, Izeron) ; onsite-1/2 (node6/node7) retires.
 Un etcd lance par erreur sur un non votant tenterait de demarrer un membre inconnu du cluster etcd. Le vrai
 script tourne depuis un dossier qui tient lieu de /opt/alarm (vrais `.env.prod.nodeN` du depot), contre de
 faux `ip` / `docker` (PATH).
@@ -56,14 +57,11 @@ def run(h, node):
     return p.returncode, calls, p.stdout + p.stderr
 
 
-VOTERS = (1, 6, 7)
-ETCD_HOSTS = "10.99.0.1:2379,10.99.0.6:2379,10.99.0.7:2379"
-ETCD_CLUSTER = "node1=http://10.99.0.1:2380,node6=http://10.99.0.6:2380,node7=http://10.99.0.7:2380"
-# INV-204 (amende le 2026-12-18, « meme site d'abord ») : le pair du site d'abord, puis OVH (node1), les autres
-# voteurs, le reste. alarm-3/alarm-4 (node4/node5) : leur pair d'Izeron, puis OVH ; onsite-1/2 (Izeron Legacy,
-# retires le jour du demenagement) apres OVH, comme pour alarm-1/alarm-2.
-PEERS = {1: (6, 7, 2, 3, 4, 5), 2: (3, 1, 6, 7, 4, 5), 3: (2, 1, 6, 7, 4, 5), 4: (5, 1, 6, 7, 2, 3),
-         5: (4, 1, 6, 7, 2, 3), 6: (7, 1, 2, 3, 4, 5), 7: (6, 1, 2, 3, 4, 5)}
+VOTERS = (1, 4, 5)
+ETCD_HOSTS = "10.99.0.1:2379,10.99.0.4:2379,10.99.0.5:2379"
+ETCD_CLUSTER = "node1=http://10.99.0.1:2380,node4=http://10.99.0.4:2380,node5=http://10.99.0.5:2380"
+# INV-174 : le pair du meme site d'abord, puis OVH (node1), puis l'autre site ; OVH : Beaufort puis Izeron.
+PEERS = {1: (2, 3, 4, 5), 2: (3, 1, 4, 5), 3: (2, 1, 4, 5), 4: (5, 1, 2, 3), 5: (4, 1, 2, 3)}
 
 
 def env_of(node):
@@ -71,7 +69,7 @@ def env_of(node):
                 if "=" in l and not l.startswith("#"))
 
 
-@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5])
 def test_each_prod_node_starts_non_voters_without_etcd(h, node):
     rc, calls, out = run(h, node)
     assert rc == 0, out
@@ -82,7 +80,7 @@ def test_each_prod_node_starts_non_voters_without_etcd(h, node):
 
 @pytest.mark.parametrize("node, cluster, services", [
     (2, ETCD_CLUSTER + ",node2=http://10.99.0.2:2380", ""),  # node2 ajoute a ETCD_INITIAL_CLUSTER : etcd lance
-    (6, "node1=http://10.99.0.1:2380,node7=http://10.99.0.7:2380", " --no-deps patroni backend"),  # node6 retire
+    (4, "node1=http://10.99.0.1:2380,node5=http://10.99.0.5:2380", " --no-deps patroni backend"),  # node4 retire
 ])
 def test_voter_role_read_from_etcd_initial_cluster_not_from_the_number(h, node, cluster, services):
     """INV-204 : seule source, ETCD_INITIAL_CLUSTER du .env.prod.nodeN (plus de `^[4-7]$`)."""
@@ -94,11 +92,20 @@ def test_voter_role_read_from_etcd_initial_cluster_not_from_the_number(h, node, 
     assert calls[-1] == f"compose --env-file .env.prod.node{node} -p node{node} up -d{services}", calls
 
 
-@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5])
 def test_prod_env_file_node_n_is_wireguard_10_99_0_n(node):
-    """INV-204 : nom = nodeN, adresse = 10.99.0.N, memes ETCD_HOSTS / ETCD_INITIAL_CLUSTER dans les 7 fichiers."""
+    """INV-204 : nom = nodeN, adresse = 10.99.0.N, memes ETCD_HOSTS / ETCD_INITIAL_CLUSTER dans les 5 fichiers."""
     env = env_of(node)
     assert (env["NODE_NAME"], env["ADVERTISE_HOST"]) == (f"node{node}", f"10.99.0.{node}")
     assert (env["ETCD_HOSTS"], env["ETCD_INITIAL_CLUSTER"]) == (ETCD_HOSTS, ETCD_CLUSTER)
     assert env["PEER_TEST_URLS"].split(",") == [f"http://10.99.0.{i}:8000" for i in PEERS[node]]
-    assert sorted(PEERS[node]) == [i for i in range(1, 8) if i != node]  # les 6 autres backends, une fois chacun
+    assert sorted(PEERS[node]) == [i for i in range(1, 6) if i != node]  # les 4 autres backends, une fois chacun
+
+
+@pytest.mark.parametrize("node", [6, 7])
+def test_onsite_nodes_are_no_longer_deployed(h, node):
+    """Jour du demenagement (INV-090) : onsite-1/2 retires, plus de .env.prod.node6/7 ; `start-prod-node.sh 6`
+    refuse sans rien lancer."""
+    assert not (REPO / f".env.prod.node{node}").exists()
+    rc, calls, out = run(h, node)
+    assert (rc, calls) == (1, []), out
