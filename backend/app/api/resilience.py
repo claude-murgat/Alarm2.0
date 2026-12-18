@@ -2,7 +2,7 @@
 + scenarios de panne calcules par logic/resilience.py.
 
 - GET /api/resilience : `live` (sonde /health de chaque membre Patroni en parallele, 2 s) + `whatif`.
-- GET /api/resilience/whatif?nodes=node4,node5&gateways=alarm-1 : verdict d'un scenario libre
+- GET /api/resilience/whatif?nodes=node2,node3&gateways=alarm-1 : verdict d'un scenario libre
   (dialogue de confirmation de la panne controlee, PR 4).
 """
 import json
@@ -71,7 +71,7 @@ def resilience(_admin: User = Depends(get_current_admin), db: Session = Depends(
         raise HTTPException(status_code=503, detail=f"Patroni unreachable: {e}")
     topo = _topology(db)
     by_name = {m.get("name"): m for m in members}
-    machines = node_machines(db)  # INV-161 : « alarm-3 · node6 », « bientot obsolete », groupe d'affichage
+    machines = node_machines(db)  # INV-161 : « alarm-3 · node4 », « bientot obsolete », groupe d'affichage
     with ThreadPoolExecutor(5) as pool:
         healths = dict(zip(by_name, pool.map(lambda m: _health(m["host"]) if m.get("host") else None, by_name.values())))
     nodes = [{"name": n.name, "site": n.site, "voter": n.name in topo.voters,

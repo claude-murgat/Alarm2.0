@@ -34,7 +34,7 @@ def h(tmp_path):
     return tmp_path
 
 
-def run(h, node=4):
+def run(h, node=2):  # alarm-1 (node2 depuis le 2026-12-18)
     env = {**os.environ, "H": str(h), "PATH": f"{h / 'bin'}:{os.environ['PATH']}"}
     p = subprocess.run(["bash", str(SCRIPT), "--node", str(node), "--soak", "0", "--api-base", "http://test",
                         "--gateway-key", "k"], env=env, capture_output=True, text=True, timeout=30)
@@ -42,7 +42,7 @@ def run(h, node=4):
     return p.returncode, log, p.stderr
 
 
-@pytest.mark.parametrize("flag, msg", [("ssh_down", "SSH vers alarm@10.99.0.4 echoue"),
+@pytest.mark.parametrize("flag, msg", [("ssh_down", "SSH vers alarm@10.99.0.2 echoue"),
                                        ("registry_ko", "impossible de lire le digest distant")])
 def test_unready_target_exits_3_without_touching_the_node(h, flag, msg):
     (h / flag).write_text("")
@@ -52,9 +52,10 @@ def test_unready_target_exits_3_without_touching_the_node(h, flag, msg):
     assert not any("start-prod-node" in c or "compose" in c or " tag " in c for c in log), log
 
 
-@pytest.mark.parametrize("node", [6, 7])
-def test_node6_node7_target_their_wireguard_ip(h, node):
-    """2026-11-05 : alarm-3/alarm-4 (node6/node7) acceptes, cible 10.99.0.6 / 10.99.0.7 (INV-167)."""
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+def test_each_node_targets_wireguard_10_99_0_n(h, node):
+    """INV-204 (renumerotation du 2026-12-18) : noeud N = 10.99.0.N, sans cas particulier (avant : node1 = .2,
+    node2 = .3, node3 = .1)."""
     (h / "ssh_down").write_text("")
     rc, _, err = run(h, node)
     assert rc == 3, err

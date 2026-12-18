@@ -1,17 +1,20 @@
 # /etc/wireguard/wg0.conf — Alarme Murgat onsite mesh
 # Cf. docs/PROVISIONING_ONSITE.md §13
 #
-# Adresses internes Wireguard (privées, hardcodées) :
-#   10.99.0.1  = NODE3 cloud (hors-site)
-#   10.99.0.2  = NODE1 onsite-1
-#   10.99.0.3  = NODE2 onsite-2 (cette machine)
+# Adresses internes Wireguard (privées, hardcodées) : nœud N = 10.99.0.N (renumérotation du 2026-12-18,
+# table complète dans infra/onsite/peers.md) :
+#   10.99.0.1  = node1 OVH (hors-site, relais)
+#   10.99.0.6  = node6 onsite-1
+#   10.99.0.7  = node7 onsite-2 (cette machine)
+# Les machines standard alarm-1 à alarm-4 (node2 à node5) n'utilisent pas ce modèle :
+# scripts/provision/20-wireguard-node.sh (OVH seul pair, AllowedIPs 10.99.0.0/24).
 #
-# Pour cloner sur onsite-1 : changer Address en 10.99.0.2/24, regenerer privatekey/publickey.
+# Pour cloner sur onsite-1 : changer Address en 10.99.0.6/24, regenerer privatekey/publickey.
 
 [Interface]
 # À remplacer par le contenu de /etc/wireguard/privatekey (mode 600, jamais commit)
 PrivateKey = <PRIVATE_KEY_TO_FILL>
-Address = 10.99.0.3/24
+Address = 10.99.0.7/24
 ListenPort = 51820
 # MTU 1280 : indispensable pour que le mesh passe quand un onsite bascule sur le
 # secours 4G (WG-sur-cellulaire drop les gros paquets à 1420 — constaté 2026-06-18).
@@ -23,15 +26,15 @@ SaveConfig = false
 # === Peers (à activer au fur et à mesure du provisioning des autres nœuds) ===
 
 # [Peer]
-# # NODE3 cloud (hors-site)
-# PublicKey = <NODE3_PUBLIC_KEY>
-# AllowedIPs = 10.99.0.1/32
-# Endpoint = <NODE3_PUBLIC_ENDPOINT>:51820
+# # node1 OVH (hors-site, relais vers 10.99.0.0/24 : infra/onsite/peers.md)
+# PublicKey = <OVH_PUBLIC_KEY>
+# AllowedIPs = 10.99.0.0/24
+# Endpoint = <OVH_PUBLIC_ENDPOINT>:51820
 # PersistentKeepalive = 25
 
 # [Peer]
-# # NODE1 onsite-1 (autre baie du même site)
-# PublicKey = <NODE1_PUBLIC_KEY>
-# AllowedIPs = 10.99.0.2/32
-# Endpoint = <NODE1_LAN_IP>:51820
+# # node6 onsite-1 (autre baie du même site, lien LAN direct, prioritaire sur le /24 du relais)
+# PublicKey = <ONSITE1_PUBLIC_KEY>
+# AllowedIPs = 10.99.0.6/32
+# Endpoint = <ONSITE1_LAN_IP>:51820
 # # PersistentKeepalive non nécessaire en LAN

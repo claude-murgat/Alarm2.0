@@ -5,16 +5,15 @@
 #   docker compose --env-file .env.node2 -p node2 up --build -d
 #   docker compose --env-file .env.node3 -p node3 up --build -d
 #
-# PROD cross-machine (1 nœud par machine, peers via Wireguard 10.99.0.x) :
-#   sur onsite-1 : docker compose --env-file .env.prod.node1 -p node1 up -d
-#   sur onsite-2 : docker compose --env-file .env.prod.node2 -p node2 up -d
-#   sur NODE3    : docker compose --env-file .env.prod.node3 -p node3 up -d
+# PROD cross-machine (1 nœud par machine, nœud N = Wireguard 10.99.0.N, INV-204) : scripts/start-prod-node.sh N
+#   (= docker compose --env-file .env.prod.nodeN -p nodeN up -d ; etcd seulement pour les votants
+#   d'ETCD_INITIAL_CLUSTER : node1 OVH, node6 onsite-1, node7 onsite-2)
 #
 # Bascule controlee par la variable ADVERTISE_HOST :
 # - non definie (CI/dev) : les services s'annoncent sur "host.docker.internal"
 #   resolu localement vers la gateway Docker -> tous les containers d'1 host
 #   se voient via les ports differencies (2380/2382/2384).
-# - definie (prod, ex: "10.99.0.2") : les services s'annoncent sur l'IP
+# - definie (prod, ex: "10.99.0.6") : les services s'annoncent sur l'IP
 #   Wireguard du nœud -> les peers etcd des autres machines reachent via
 #   le mesh WG vers <wg-ip>:2380. Cf docs/PROVISIONING_ONSITE.md §22bis.
 

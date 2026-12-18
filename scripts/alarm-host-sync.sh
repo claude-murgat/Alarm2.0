@@ -71,7 +71,7 @@ local_changes_in_target() {
   return $ok
 }
 
-# INV-141 (NODE3) : jamais pendant un passage CD ni un test de panne (verrou de l'orchestrateur, INV-178),
+# INV-141 (OVH) : jamais pendant un passage CD ni un test de panne (verrou de l'orchestrateur, INV-178),
 # tenu jusqu'a la fin. Ouvert en lecture : root ne cree jamais ce fichier (il doit rester a alarm). Absent sur le site.
 LOCK_FILE="${LOCK_FILE:-$STATE_DIR/orchestrate.lock}"
 if [[ -e "$LOCK_FILE" ]]; then
@@ -88,7 +88,7 @@ if ! local_changes_in_target; then
 fi
 as_owner checkout -q -f --detach "$SHA"
 if [[ -n "${HOST_INSTALLER:-}" ]]; then
-  bash "$REPO/$HOST_INSTALLER" --auto  # NODE3 : infra/node3/install.sh, fixe par le drop-in node3.conf (INV-141)
+  bash "$REPO/$HOST_INSTALLER" --auto  # OVH : infra/node1/install.sh, fixe par le drop-in node1.conf (INV-141)
 else
   bash "$REPO/infra/onsite/install.sh" --auto
 fi

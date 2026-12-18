@@ -3,8 +3,9 @@ Tier 2 integration : INV-175 — GET /api/resilience (admin) : etat reel des 7 n
 passerelles + scenarios de panne calcules ; GET /api/resilience/whatif pour un scenario libre.
 
 Patroni et les /health des autres noeuds sont simules par `urlopen` (motif de
-test_cluster_location_inv161.py) : 10.99.0.4 (node4) ne repond pas. 7 noeuds depuis le 2026-11-05 :
-node6/node7 (alarm-3/alarm-4) etiquetes Izeron, non votants.
+test_cluster_location_inv161.py) : 10.99.0.2 (node2, alarm-1) ne repond pas. 7 noeuds depuis le 2026-11-05 :
+alarm-3/alarm-4 etiquetes Izeron, non votants. Renumerotation du 2026-12-18 (INV-204) : node1 = OVH (leader ici),
+node2/node3 = alarm-1/2, node4/node5 = alarm-3/4, node6/node7 = onsite-1/2 (voteurs avec node1).
 """
 import io
 import json
@@ -16,8 +17,8 @@ import pytest
 
 pytestmark = pytest.mark.integration
 
-MEMBERS = [{"name": f"node{i}", "role": "leader" if i == 3 else "replica",
-            "state": "running" if i == 3 else "streaming", "host": f"10.99.0.{i}"} for i in range(1, 8)]
+MEMBERS = [{"name": f"node{i}", "role": "leader" if i == 1 else "replica",
+            "state": "running" if i == 1 else "streaming", "host": f"10.99.0.{i}"} for i in range(1, 8)]
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def fake_cluster(monkeypatch):
             return io.BytesIO(json.dumps({"members": MEMBERS}).encode())
         if url.endswith(":8000/health"):
             host = url.split("//")[1].split(":")[0]
-            if host == "10.99.0.4":
+            if host == "10.99.0.2":
                 raise urllib.error.URLError("connection refused")
             return io.BytesIO(json.dumps({"status": "ok", "version": f"v-{host[-1]}"}).encode())
         return real(req, *a, **kw)
@@ -79,30 +80,30 @@ def test_live_nodes_and_gateways(client, admin_headers, fake_cluster, stale_gate
     live = r.json()["live"]
     nodes = {n["name"]: n for n in live["nodes"]}
     assert list(nodes) == [f"node{i}" for i in range(1, 8)]
-    assert nodes["node3"] == {"name": "node3", "site": "ovh", "voter": True, "reachable": True,
-                              "role": "leader", "state": "running", "version": "v-3",
+    assert nodes["node1"] == {"name": "node1", "site": "ovh", "voter": True, "reachable": True,
+                              "role": "leader", "state": "running", "version": "v-1",
                               "machine": "OVH", "retiring": False, "group": "OVH"}
-    assert nodes["node4"] == {"name": "node4", "site": "beaufort", "voter": False, "reachable": False,
+    assert nodes["node2"] == {"name": "node2", "site": "beaufort", "voter": False, "reachable": False,
                               "role": "replica", "state": "streaming", "version": None,
                               "machine": "alarm-1", "retiring": False, "group": "Beaufort"}
-    assert nodes["node6"] == {"name": "node6", "site": "izeron", "voter": False, "reachable": True,
-                              "role": "replica", "state": "streaming", "version": "v-6",
+    assert nodes["node4"] == {"name": "node4", "site": "izeron", "voter": False, "reachable": True,
+                              "role": "replica", "state": "streaming", "version": "v-4",
                               "machine": "alarm-3", "retiring": False, "group": "Izeron"}
-    assert (nodes["node7"]["machine"], nodes["node7"]["site"]) == ("alarm-4", "izeron")
-    assert [n for n in nodes if nodes[n]["retiring"]] == ["node1", "node2"]
-    assert (nodes["node1"]["machine"], nodes["node1"]["group"]) == ("onsite-1", "Legacy (Izeron)")
-    assert [n for n in nodes if nodes[n]["voter"]] == ["node1", "node2", "node3"]
-    assert nodes["node1"]["voter"] and nodes["node1"]["reachable"] and nodes["node1"]["version"] == "v-1"
-    assert live["leader"] == "node3"
+    assert (nodes["node5"]["machine"], nodes["node5"]["site"]) == ("alarm-4", "izeron")
+    assert [n for n in nodes if nodes[n]["retiring"]] == ["node6", "node7"]
+    assert (nodes["node6"]["machine"], nodes["node6"]["group"]) == ("onsite-1", "Legacy (Izeron)")
+    assert [n for n in nodes if nodes[n]["voter"]] == ["node1", "node6", "node7"]
+    assert nodes["node6"]["voter"] and nodes["node6"]["reachable"] and nodes["node6"]["version"] == "v-6"
+    assert live["leader"] == "node1"
     assert live["etcd_voters_up"] == 3
     # Une sonde /health par membre Patroni
     assert sorted(u for u in fake_cluster if u.endswith("/health")) == [
         f"http://10.99.0.{i}:8000/health" for i in range(1, 8)]
     gws = {g["gateway_id"]: g for g in live["gateways"]}
     assert set(gws) == {"onsite-2", "alarm-1"}
-    assert gws["onsite-2"]["site"] == "izeron" and gws["onsite-2"]["host"] == "node2"
+    assert gws["onsite-2"]["site"] == "izeron" and gws["onsite-2"]["host"] == "node7"
     assert gws["onsite-2"]["registered"] is True and 120 <= gws["onsite-2"]["last_seen_s"] <= 130
-    assert gws["alarm-1"] == {"gateway_id": "alarm-1", "host": "node4", "site": "beaufort",
+    assert gws["alarm-1"] == {"gateway_id": "alarm-1", "host": "node2", "site": "beaufort",
                               "registered": False, "last_seen_s": None}
 
 
@@ -112,20 +113,22 @@ def test_whatif_default_scenarios(client, admin_headers, fake_cluster):
             "gateway_izeron"} <= set(whatif)
     both = whatif["izeron_both"]
     assert both["untestable"] is True and both["leader_possible"] is False
-    assert both["why"] == "1/3 voteurs etcd joignables"  # node3 seul voteur restant
+    assert both["why"] == "1/3 voteurs etcd joignables"  # node1 seul voteur restant
     # INV-175 « Prévenu » (2026-11-10) : sans leader, chaque noeud debout envoie INV-170
-    assert both["alerted_by"] == ["email INV-170 « aucun leader » par node3 + node4 + node5 après 3 min"]
+    assert both["alerted_by"] == ["email INV-170 « aucun leader » par node1 + node2 + node3 après 3 min"]
     assert whatif["izeron_one_node"]["alerted_by"] == [
-        "email INV-189 « nœud injoignable » node1 par le leader après 10 min"]
-    assert both["label"] == "Izeron entier (node1 + node2 + node6 + node7)"
-    assert whatif["izeron_one_node"]["label"] == "Un nœud à Izeron (node1)"
+        "email INV-189 « nœud injoignable » node4 par le leader après 10 min"]
+    # Renumerotation du 2026-12-18 : ordre de node_locations (node4 a node7 pour Izeron) ; « un noeud a Izeron »
+    # = le premier sans passerelle, node4 (alarm-3) au lieu d'onsite-1.
+    assert both["label"] == "Izeron entier (node4 + node5 + node6 + node7)"
+    assert whatif["izeron_one_node"]["label"] == "Un nœud à Izeron (node4)"
     beaufort = whatif["beaufort_both"]  # inchange avec 7 noeuds
-    assert beaufort["label"] == "Beaufort entier (node4 + node5)" and beaufort["untestable"] is False
+    assert beaufort["label"] == "Beaufort entier (node2 + node3)" and beaufort["untestable"] is False
     assert beaufort["alarms_created"] == {"izeron": True, "beaufort": False}
     assert beaufort["alerted_by"] == [
         "email INV-172 « passerelle muette » alarm-1 par le leader après 10 min",
         "email INV-185 « site sans modem » Beaufort par le leader après 10 min",
-        "email INV-189 « nœud injoignable » node4 + node5 par le leader après 10 min",
+        "email INV-189 « nœud injoignable » node2 + node3 par le leader après 10 min",
         "email INV-144 « escalade sans appel » par le leader pendant une alarme"]
     ovh = whatif["ovh_down"]
     assert ovh["untestable"] is False and ovh["leader_possible"] is True
@@ -137,7 +140,7 @@ def test_whatif_default_scenarios(client, admin_headers, fake_cluster):
 
 
 def test_whatif_adhoc(client, admin_headers):
-    r = client.get("/api/resilience/whatif?nodes=node4,node5,nodeX", headers=admin_headers)
+    r = client.get("/api/resilience/whatif?nodes=node2,node3,nodeX", headers=admin_headers)
     assert r.status_code == 200, r.text
     o = r.json()
     assert o["leader_possible"] is True
@@ -152,7 +155,7 @@ def test_whatif_adhoc(client, admin_headers):
 
 def test_non_admin_forbidden(client, user1_headers, fake_cluster):
     assert client.get("/api/resilience", headers=user1_headers).status_code == 403
-    assert client.get("/api/resilience/whatif?nodes=node1", headers=user1_headers).status_code == 403
+    assert client.get("/api/resilience/whatif?nodes=node6", headers=user1_headers).status_code == 403
 
 
 def test_patroni_unreachable_503(client, admin_headers, patroni_down):
@@ -163,9 +166,9 @@ def test_patroni_unreachable_503(client, admin_headers, patroni_down):
 
 def test_legacy_unplugged_today_has_no_leader(client, admin_headers, fake_cluster):
     """INV-175 (2026-11-05) : onsite-1/2 (retiring_nodes) debranches avec les 3 voteurs d'aujourd'hui ->
-    node3 seul voteur, aucun leader, non testable : ce que corrige le jour du demenagement."""
+    node1 seul voteur, aucun leader, non testable : ce que corrige le jour du demenagement."""
     whatif = {w["scenario"]: w for w in client.get("/api/resilience", headers=admin_headers).json()["whatif"]}
     legacy = whatif["legacy_unplugged"]
-    assert legacy["label"] == "Legacy débranché (node1 + node2) : ce que corrige le jour du déménagement"
+    assert legacy["label"] == "Legacy débranché (node6 + node7) : ce que corrige le jour du déménagement"
     assert legacy["untestable"] is True and legacy["leader_possible"] is False
     assert legacy["why"] == "1/3 voteurs etcd joignables"

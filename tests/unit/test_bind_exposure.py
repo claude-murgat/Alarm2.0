@@ -42,12 +42,12 @@ def _load_script(module_name, relative_path):
 _cli = _load_script("alarm_check_bind_exposure", "scripts/check-bind-exposure.py")
 
 
-# Nœud cloud OVH (node3) : IP publique directe + IP mesh WG + bridge Docker.
+# Nœud cloud OVH (node1) : IP publique directe + IP mesh WG + bridge Docker.
 # Forme CIDR volontaire — c'est ce que crache `ip -o -4 addr show`.
 PUBLIC_HOST = ["127.0.0.1/8", "51.210.105.102/32", "10.99.0.1/24",
                "51.77.222.190/32", "172.17.0.1/16"]
 
-# DEUX adresses publiques volontairement (node3 + le VPS facade) : avec une seule,
+# DEUX adresses publiques volontairement (OVH + le VPS facade) : avec une seule,
 # le separateur de `", ".join(public)` serait inobservable et un mutant qui le
 # remplace survivrait. La forme attendue ci-dessous verifie aussi que `exposed`
 # est bien construit — un mutant qui le met a None ferait apparaitre "None".
@@ -84,7 +84,7 @@ def test_wildcard_bind_on_publicly_routable_machine_is_refused(advertise_host):
 def test_non_routable_bind_on_publicly_routable_machine_is_allowed(advertise_host):
     """ADVERTISE_HOST = adresse non routable (mesh WG) → bring-up autorise.
 
-    Configuration prod attendue : node3 a une IP publique mais n'annonce que son
+    Configuration prod attendue : OVH (node1) a une IP publique mais n'annonce que son
     IP WireGuard.
     """
     verdict = _bind.evaluate_bind_exposure(advertise_host, PUBLIC_HOST)

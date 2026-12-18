@@ -1,8 +1,9 @@
 """Tier 2 integration : INV-189 — nœud injoignable ou qui ne suit plus le leader depuis plus de 10 min
 → un email + un audit par épisode, puis un email « rétabli ».
 
-Incident du 2026-11-09 : alarm-2 (node5, Beaufort) sans câble réseau ~45 min, personne prévenu.
-Patroni simulé (seul GET /cluster est intercepté) : node2 leader `running` (timeline 290), les autres
+Incident du 2026-11-09 : alarm-2 (Beaufort) sans câble réseau ~45 min, personne prévenu.
+Renumérotation du 2026-12-18 (INV-204) : alarm-2 = node3, alarm-1 = node2, onsite-2 = node7, OVH = node1.
+Patroni simulé (seul GET /cluster est intercepté) : node7 leader `running` (timeline 290), les autres
 `streaming`. Le vrai contrôle (`_run_node_down_check`) est appelé avec un `now` choisi (2030) ; le tick
 de fond est neutralisé par `tests/integration/conftest.py` (fixture `real_node_down_check`).
 """
@@ -27,7 +28,7 @@ def _member(n, role="replica", state="streaming", timeline=290):
             "api_url": f"http://10.99.0.{n}:8008/patroni", "timeline": timeline, "lag": 0}
 
 
-def _healthy(leader=2):
+def _healthy(leader=7):
     return [_member(n, role="leader", state="running") if n == leader else _member(n) for n in range(1, 8)]
 
 
@@ -91,7 +92,7 @@ def patroni(monkeypatch, client, admin_headers, real_node_down_check):
 
 
 def test_node_absent_for_more_than_10_min_is_emailed_and_audited_once(patroni):
-    patroni["members"] = _without(_healthy(), "node5")  # câble réseau débranché
+    patroni["members"] = _without(_healthy(), "node3")  # câble réseau débranché
     before = len(_audits("node_down"))
     with patch("backend.app.quorum_monitor.send_alert_email") as mail:
         patroni["tick"](0)
@@ -101,56 +102,56 @@ def test_node_absent_for_more_than_10_min_is_emailed_and_audited_once(patroni):
         assert mail.call_count == 1
         kw = mail.call_args.kwargs
         assert kw["to"] == _ALERT_EMAIL
-        assert kw["subject"] == "[Alarme Murgat] Nœud injoignable : alarm-2 · node5 (Beaufort)"
+        assert kw["subject"] == "[Alarme Murgat] Nœud injoignable : alarm-2 · node3 (Beaufort)"
         assert "absent de /cluster" in kw["body"]
         assert f"{T0.isoformat()} UTC" in kw["body"] and "11 min" in kw["body"]
-        assert "onsite-2 · node2" in kw["body"], "le reste du cluster a toujours un leader"
+        assert "onsite-2 · node7" in kw["body"], "le reste du cluster a toujours un leader"
         patroni["tick"](12)
-        patroni["members"] = _without(_healthy(leader=3), "node5")  # bascule : node3 devient leader
+        patroni["members"] = _without(_healthy(leader=1), "node3")  # bascule : node1 devient leader
         patroni["tick"](13)
         assert mail.call_count == 1, "un seul email par épisode, même après un changement de leader"
     assert _audits("node_down")[before:] == [{
-        "node": "node5", "machine": "alarm-2", "location": "beaufort", "problem": "absent de /cluster",
+        "node": "node3", "machine": "alarm-2", "location": "beaufort", "problem": "absent de /cluster",
         "since": T0.isoformat(), "minutes": 11}]
-    assert _row(KEY) == {"node5": {"since": T0.isoformat(), "emailed": True}}
+    assert _row(KEY) == {"node3": {"since": T0.isoformat(), "emailed": True}}
 
 
 def test_recovered_node_gets_one_short_email_and_is_rearmed(patroni):
-    patroni["members"] = _without(_healthy(), "node5")
+    patroni["members"] = _without(_healthy(), "node3")
     before = len(_audits("node_recovered"))
     with patch("backend.app.quorum_monitor.send_alert_email") as mail:
         patroni["tick"](0)
         patroni["tick"](11)
         assert mail.call_count == 1
-        patroni["members"] = _healthy()  # câble rebranché, node5 de nouveau en flux
+        patroni["members"] = _healthy()  # câble rebranché, node3 de nouveau en flux
         patroni["tick"](45)
         assert mail.call_count == 2
         kw = mail.call_args.kwargs
         assert kw["to"] == _ALERT_EMAIL
-        assert kw["subject"] == "[Alarme Murgat] Nœud rétabli : alarm-2 · node5 (Beaufort)"
+        assert kw["subject"] == "[Alarme Murgat] Nœud rétabli : alarm-2 · node3 (Beaufort)"
         assert f"{T0.isoformat()} UTC" in kw["body"] and "45 min" in kw["body"]
         patroni["tick"](46)
         assert mail.call_count == 2, "un seul email « rétabli »"
     assert _audits("node_recovered")[before:] == [{
-        "node": "node5", "machine": "alarm-2", "location": "beaufort", "since": T0.isoformat(), "minutes": 45}]
+        "node": "node3", "machine": "alarm-2", "location": "beaufort", "since": T0.isoformat(), "minutes": 45}]
     assert _row(KEY) == {}, "réarmé"
 
 
 def test_two_nodes_each_get_their_own_email_at_their_own_time(patroni):
-    patroni["members"] = _without(_healthy(), "node5")
+    patroni["members"] = _without(_healthy(), "node3")
     with patch("backend.app.quorum_monitor.send_alert_email") as mail:
         patroni["tick"](0)
-        patroni["members"] = [_member(4, state="running", timeline=289) if m["name"] == "node4" else m
-                              for m in patroni["members"]]  # node4 reste sur l'ancienne timeline
+        patroni["members"] = [_member(2, state="running", timeline=289) if m["name"] == "node2" else m
+                              for m in patroni["members"]]  # node2 reste sur l'ancienne timeline
         patroni["tick"](5)
         patroni["tick"](11)
         patroni["tick"](15)
         assert [c.kwargs["subject"] for c in mail.call_args_list] == [
-            "[Alarme Murgat] Nœud injoignable : alarm-2 · node5 (Beaufort)"]
+            "[Alarme Murgat] Nœud injoignable : alarm-2 · node3 (Beaufort)"]
         patroni["tick"](16)
         assert [c.kwargs["subject"] for c in mail.call_args_list] == [
-            "[Alarme Murgat] Nœud injoignable : alarm-2 · node5 (Beaufort)",
-            "[Alarme Murgat] Nœud injoignable : alarm-1 · node4 (Beaufort)"]
+            "[Alarme Murgat] Nœud injoignable : alarm-2 · node3 (Beaufort)",
+            "[Alarme Murgat] Nœud injoignable : alarm-1 · node2 (Beaufort)"]
         assert "running sur la timeline 289 (leader : 290)" in mail.call_args.kwargs["body"]
 
 

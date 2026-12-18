@@ -36,7 +36,7 @@ def _compose():
 
 
 def test_compose_etcd_compacts_its_history_every_hour_with_literal_values():
-    """Litteraux : aucun .env (prod node1-3, dev, CI, node6/7 du demenagement) ne peut les changer."""
+    """Litteraux : aucun .env (prod node1/6/7, dev, CI, node4/5 du demenagement) ne peut les changer."""
     env = _compose()["services"]["etcd"]["environment"]
     assert env["ETCD_AUTO_COMPACTION_MODE"] == "periodic"
     assert env["ETCD_AUTO_COMPACTION_RETENTION"] == "1h"

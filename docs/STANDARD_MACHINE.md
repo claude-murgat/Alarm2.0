@@ -8,7 +8,7 @@
 >   contrôlées **chaque jour** sur chaque machine par `alarm-node-check` (INV-186, §7).
 > - Gestes : [`scripts/provision/`](../scripts/provision/README.md), dans l'ordre du §8.
 > - **Changer le standard** = une PR qui modifie ce document **et** `standard.env` ensemble.
-> - Historique et détails des premières installations (onsite-1, onsite-2, NODE3) :
+> - Historique et détails des premières installations (onsite-1, onsite-2, OVH) :
 >   [`PROVISIONING_ONSITE.md`](PROVISIONING_ONSITE.md). En cas de contradiction, **ce document prime**.
 
 ---
@@ -24,7 +24,7 @@
 | RAM, disque | non relevés à l'inventaire du 2026-11-06 : à noter ici au prochain passage (`free -h`, `lsblk`) |
 
 Hors standard : onsite-1 et onsite-2 (Shuttle NC03U, Core i5-7400T ; en retrait au déménagement,
-INV-161) et NODE3 (VPS OVH). `alarm-node-check` ne les contrôle pas (§7).
+INV-161) et OVH (node1, VPS OVH). `alarm-node-check` ne les contrôle pas (§7).
 
 ---
 
@@ -121,18 +121,20 @@ NetworkManager) ; noyau 6.12. Pas de LVM : décision du standard, le §10 de `PR
 
 ## 5. Réseau, noms et adresses
 
-### 5.1. Plan (au 2026-11-06)
+### 5.1. Plan (au 2026-11-06, nœuds renumérotés le 2026-12-18 : nœud N = `10.99.0.N`)
 
 | Machine | Nœud | IP LAN | Passerelle | IP WireGuard | `GATEWAY_SITE` (site affiché) | Lieu physique | Rôle etcd |
 |---|---|---|---|---|---|---|---|
-| alarm-1 | node4 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.4 | `beaufort` | Beaufort | non votant |
-| alarm-2 | node5 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.5 | `beaufort` | Beaufort | non votant |
-| alarm-3 | node6 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.6 | `izeron` | Beaufort jusqu'au déménagement | non votant (voteur le jour du déménagement, INV-090) |
-| alarm-4 | node7 | 172.16.1.121/16 | 172.16.0.1 | 10.99.0.7 | `izeron` | Beaufort jusqu'au déménagement | non votant (idem) |
+| alarm-1 | node2 | 172.16.1.118/16 | 172.16.0.1 | 10.99.0.2 | `beaufort` | Beaufort | non votant |
+| alarm-2 | node3 | 172.16.1.119/16 | 172.16.0.1 | 10.99.0.3 | `beaufort` | Beaufort | non votant |
+| alarm-3 | node4 | 172.16.1.120/16 | 172.16.0.1 | 10.99.0.4 | `izeron` | Beaufort jusqu'au déménagement | non votant (voteur le jour du déménagement, INV-090) |
+| alarm-4 | node5 | 172.16.1.121/16 | 172.16.0.1 | 10.99.0.5 | `izeron` | Beaufort jusqu'au déménagement | non votant (idem) |
 
-Hors standard, pour mémoire : onsite-1 (node1, 192.168.1.50, 10.99.0.2) et onsite-2 (node2,
-192.168.1.51, 10.99.0.3) à Izeron, voteurs ; NODE3 (node3, 51.210.105.102, 10.99.0.1), voteur et
-relais WireGuard. Le plan machine → nœud → IP WireGuard → site est la variable `STD_PLAN` de
+Hors standard, pour mémoire : OVH (node1, 51.210.105.102, 10.99.0.1), voteur et relais WireGuard ;
+onsite-1 (node6, 192.168.1.50, 10.99.0.6) et onsite-2 (node7, 192.168.1.51, 10.99.0.7) à Izeron,
+voteurs. Avant le 2026-12-18 : onsite-1/2 = node1/node2 (`.2`/`.3`), OVH = node3 (`.1`, « NODE3 »),
+alarm-1 à alarm-4 = node4 à node7 (`.4` à `.7`). Le rôle etcd suit `ETCD_INITIAL_CLUSTER` du
+`.env.prod.nodeN` (voteur si `nodeN=` y figure), pas le numéro. Le plan machine → nœud → IP WireGuard → site est la variable `STD_PLAN` de
 `standard.env` (les scripts de provisioning refusent une machine qui n'y est pas). Les IP LAN
 changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/network/interfaces`.
 
@@ -143,8 +145,8 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 - **DNS** : `/etc/resolv.conf` = la box d'abord, puis `1.1.1.1` et `9.9.9.9` (INV-181, posés par
   `install.sh`).
 - **WireGuard** `wg0` : `10.99.0.N/24`, port 51820, MTU 1280, clé privée
-  `/etc/wireguard/prod-privatekey`, **NODE3 seul pair** (`51.210.105.102:51820`,
-  `AllowedIPs = 10.99.0.0/24`, `PersistentKeepalive = 25`) : tout passe par le relais NODE3, rien à
+  `/etc/wireguard/prod-privatekey`, **OVH (node1) seul pair** (`STD_OVH_PUBKEY`, `STD_OVH_ENDPOINT` =
+  `51.210.105.102:51820`, `AllowedIPs = 10.99.0.0/24`, `PersistentKeepalive = 25`) : tout passe par le relais OVH, rien à
   retoucher quand la machine change de LAN ou de site. Écart historique toléré : alarm-1 et alarm-2
   ont en plus un pair LAN direct l'un vers l'autre (piège §9.3). Clés publiques :
   [`infra/onsite/peers.md`](../infra/onsite/peers.md).
@@ -163,7 +165,7 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 
 | Utilisateur | Rôle |
 |---|---|
-| `alarm` | administration : groupes `sudo` et `docker` ; propriétaire de `/opt/alarm` ; SSH par clé (mot de passe coupé par `10-harden.sh --ssh`) ; clé de l'orchestrateur CD de NODE3 dans `authorized_keys` |
+| `alarm` | administration : groupes `sudo` et `docker` ; propriétaire de `/opt/alarm` ; SSH par clé (mot de passe coupé par `10-harden.sh --ssh`) ; clé de l'orchestrateur CD d'OVH dans `authorized_keys` |
 | `alarm-gateway` | système, sans shell, groupe `dialout` : passerelle SMS/appels/contact sec (créé par `install.sh`) |
 
 ---
@@ -175,7 +177,7 @@ changent avec le site (déménagement) : elles ne sont qu'ici et dans `/etc/netw
 | Docker CE | dépôt `download.docker.com` (trixie) ; `/etc/docker/daemon.json` : `json-file`, 10 Mo × 3 | `00-base.sh` |
 | Dépôt | `/opt/alarm` (clone git, propriétaire `alarm`), aligné sur le commit `:stable` par `alarm-host-sync` | à la main puis CD |
 | ModemManager | **masqué** (il prendrait le port du SIM7600) | `10-harden.sh`, `install.sh` |
-| ufw, fail2ban | actifs (`infra/onsite/fail2ban/sshd.local`) ; ufw : SSH et backend ouverts au LAN, tout `wg0`, et `172.18.0.0/16` (réseau Docker du projet) → IP WireGuard port 2379, pour que Patroni joigne l'etcd local (2026-11-09 ; NODE3, hors provisioning : même règle posée à la main vers `10.99.0.1` le 2026-11-09, comme sur onsite-1 et onsite-2) | `10-harden.sh` |
+| ufw, fail2ban | actifs (`infra/onsite/fail2ban/sshd.local`) ; ufw : SSH et backend ouverts au LAN, tout `wg0`, et `172.18.0.0/16` (réseau Docker du projet) → IP WireGuard port 2379, pour que Patroni joigne l'etcd local (2026-11-09 ; OVH, hors provisioning : même règle posée à la main vers `10.99.0.1` le 2026-11-09, comme sur onsite-1 et onsite-2 ; renumérotation du 2026-12-18 : sur onsite-1 / onsite-2, la reposer vers `10.99.0.6` / `10.99.0.7` ; une machine standard qui devient voteur relance `10-harden.sh`, qui la pose vers l'IP du plan) | `10-harden.sh` |
 | Mises à jour | `unattended-upgrades`, sécurité seulement, **sans redémarrage automatique** | `10-harden.sh` |
 | Heure | `chrony` (`infra/onsite/chrony.conf`), `systemd-timesyncd` désactivé | `10-harden.sh` |
 | Journal | persistant (`/var/log/journal`, 2 Go max) | `10-harden.sh` |
@@ -204,12 +206,12 @@ un KO laisse `alarm-node-check.service` en `failed`. Lecture seule : il ne corri
 
 Contrôlé : modèle et BIOS, UEFI, entrées legacy, Secure Boot, première entrée de démarrage, Debian 13,
 `dpkg --audit`, DNS de secours, ufw, chrony, watchdog systemd, journal persistant, ModemManager,
-Docker, `wg0` (adresse du plan, poignée de main NODE3 < 5 min), `wg1` (adresse du plan façade,
+Docker, `wg0` (adresse du plan, poignée de main avec OVH < 5 min : `wg0`, `wg0_ovh`), `wg1` (adresse du plan façade,
 poignée de main avec le VPS façade < 5 min, aucune règle ufw en entrée : `wg1`, `wg1_facade`,
 `wg1_ufw`, INV-199), clé/site/contact sec de la
 passerelle (la clé n'est jamais affichée), units `enabled`, `archive_timeout` de la configuration
 dynamique Patroni (§9.6, INV-188 ; INFO si Patroni ne répond pas) ; **sur alarm-1 seulement**
-(`STD_DB_BACKUP_COPY_NODE`), copie des sauvegardes de la base envoyée chaque nuit par NODE3 reçue
+(`STD_DB_BACKUP_COPY_NODE`), copie des sauvegardes de la base envoyée chaque nuit par OVH (node1) reçue
 depuis moins de 26 h (`sauvegarde_base`, INV-191, [`CD_DESIGN.md`](CD_DESIGN.md) §9quinquies). **Non contrôlable depuis Linux** : AC
 Recovery, Wake on LAN, mot de passe du BIOS (§3, sur place).
 
@@ -226,7 +228,7 @@ Ordre standard (détail, et où chaque script tourne : [`scripts/provision/READM
 2. BIOS : flash A19 si besoin (§2), réglages (§3).
 3. Debian 13 (§4) ; déposer la clé SSH du poste (`ssh-copy-id`), cloner `/opt/alarm`.
 4. `00-base.sh`, `10-harden.sh`, `sudo bash infra/onsite/install.sh`.
-5. WireGuard : `20-wireguard-node.sh` (machine), `21-wireguard-node3.sh` (NODE3), `20` à nouveau ;
+5. WireGuard : `20-wireguard-node.sh` (machine), `21-wireguard-node1.sh` (OVH), `20` à nouveau ;
    façade : `wg-facade-setup.sh 10.200.0.N/24` (machine), puis pair et `BalancerMember` sur le VPS
    ([`infra/facade/README.md`](../infra/facade/README.md) « Ajouter un nœud »).
 6. `30-secrets.sh` (poste), `40-join.sh`, `50-gateway.sh`, `10-harden.sh --ssh`.
@@ -256,13 +258,13 @@ en NVRAM. `90-uefi-repair.sh` retire chaque entrée « Windows Boot Manager » d
 alarm-1 et alarm-2 ont un pair WireGuard LAN direct l'un vers l'autre (`Endpoint = 172.16.1.x:51820`).
 Après un changement d'adresse (alarm-1 passée de .120 à .118 le 2026-11-04, puis un échange de câbles
 alarm-2 ↔ alarm-3), ce pair visait toujours l'ancienne adresse, désormais celle d'**une autre
-machine** : le lien direct n'est plus fiable (le relais NODE3, lui, suit tout seul par le roaming
+machine** : le lien direct n'est plus fiable (le relais OVH, lui, suit tout seul par le roaming
 WireGuard). Après tout changement d'IP LAN :
 - changer l'adresse avec `60-change-ip.sh` (refuse une adresse qui répond déjà : conflit) ; une machine
   dont l'IPv4 est en conflit reste joignable par son IPv6 lien-local (`ssh alarm@fe80::…%<interface>`) ;
 - sur l'autre machine, repointer `Endpoint =` du pair LAN puis `sudo wg syncconf wg0 <(wg-quick strip wg0)` ;
 - sur le poste : `ssh-keygen -R <ancienne IP>` ; nouveau LAN : relancer `10-harden.sh` (ufw).
-Le standard (`20-wireguard-node.sh`) n'a **pas** de pair LAN : NODE3 seul.
+Le standard (`20-wireguard-node.sh`) n'a **pas** de pair LAN : OVH seul.
 
 ### 9.4. Modem non détecté après un déplacement
 Le modem prend le site de la machine où il est branché (INV-182). Si la passerelle de la machine
@@ -278,7 +280,7 @@ Sur la machine de départ : **une** récupération USB et **un** email « Modem 
 
 ### 9.5. Replicas bloqués après le redémarrage d'un site
 **2026-11-06** : redémarrage des 4 machines de Beaufort pendant un déploiement ; node4, node6 et node7
-sont revenus `running` (WAL déjà recyclés par le leader) au lieu de `streaming`. Depuis INV-168 le
+(alarm-1, alarm-3, alarm-4 ; node2, node4, node5 depuis le 2026-12-18) sont revenus `running` (WAL déjà recyclés par le leader) au lieu de `streaming`. Depuis INV-168 le
 leader les **re-clone seul, un par un**, après 10 min de blocage chacun (il suffit qu'un replica sain
 innocente le leader). Rien à faire : suivre `patronictl list` (onglet Cluster du web). `patronictl
 reinit` à la main seulement si rien ne bouge (cluster en pause, aucun replica sain).

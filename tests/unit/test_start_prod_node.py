@@ -1,9 +1,11 @@
-"""INV-167 (amende 2026-11-05) : `start-prod-node.sh` accepte les 7 noeuds de prod ; les non votants
-(node4 a node7) ne lancent que Patroni + backend, jamais de conteneur etcd.
+"""INV-167 / INV-204 : `start-prod-node.sh` accepte les 7 noeuds de prod ; les non votants ne lancent que
+Patroni + backend, jamais de conteneur etcd.
 
-node6/node7 = alarm-3/alarm-4 (futurs noeuds d'Izeron). Un etcd lance par erreur sur un non votant
-tenterait de demarrer un membre inconnu du cluster etcd. Le vrai script tourne depuis un dossier qui
-tient lieu de /opt/alarm (vrais `.env.prod.nodeN` du depot), contre de faux `ip` / `docker` (PATH).
+Renumerotation du 2026-12-18 (INV-204) : noeud N = WireGuard 10.99.0.N ; votants etcd node1 (OVH), node6,
+node7 (onsite-1/2), lus dans `ETCD_INITIAL_CLUSTER` du `.env.prod.nodeN` (seule source), plus dans le numero.
+Un etcd lance par erreur sur un non votant tenterait de demarrer un membre inconnu du cluster etcd. Le vrai
+script tourne depuis un dossier qui tient lieu de /opt/alarm (vrais `.env.prod.nodeN` du depot), contre de
+faux `ip` / `docker` (PATH).
 """
 import os
 import pathlib
@@ -54,28 +56,48 @@ def run(h, node):
     return p.returncode, calls, p.stdout + p.stderr
 
 
+VOTERS = (1, 6, 7)
+ETCD_HOSTS = "10.99.0.1:2379,10.99.0.6:2379,10.99.0.7:2379"
+ETCD_CLUSTER = "node1=http://10.99.0.1:2380,node6=http://10.99.0.6:2380,node7=http://10.99.0.7:2380"
+# Meme ordre physique qu'avant la renumerotation (INV-204) : pair du site d'abord (Beaufort, onsite), puis les
+# voteurs, puis les autres ; alarm-3/alarm-4 : les voteurs d'abord.
+PEERS = {1: (6, 7, 2, 3, 4, 5), 2: (3, 1, 6, 7, 4, 5), 3: (2, 1, 6, 7, 4, 5), 4: (1, 6, 7, 5, 2, 3),
+         5: (1, 6, 7, 4, 2, 3), 6: (7, 1, 2, 3, 4, 5), 7: (6, 1, 2, 3, 4, 5)}
+
+
+def env_of(node):
+    return dict(l.split("=", 1) for l in (REPO / f".env.prod.node{node}").read_text().splitlines()
+                if "=" in l and not l.startswith("#"))
+
+
 @pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
 def test_each_prod_node_starts_non_voters_without_etcd(h, node):
     rc, calls, out = run(h, node)
     assert rc == 0, out
-    services = " --no-deps patroni backend" if node >= 4 else ""
+    services = "" if node in VOTERS else " --no-deps patroni backend"
     assert calls == [f"compose --env-file .env.prod.node{node} -p node{node} pull{services.replace(' --no-deps', '')}",
                      f"compose --env-file .env.prod.node{node} -p node{node} up -d{services}"], calls
 
 
-@pytest.mark.parametrize("node", [6, 7])
-def test_node6_node7_env_files_advertise_their_wireguard_ip(node):
-    env = (REPO / f".env.prod.node{node}").read_text().splitlines()
-    assert f"NODE_NAME=node{node}" in env and f"ADVERTISE_HOST=10.99.0.{node}" in env
-    peers = next(l for l in env if l.startswith("PEER_TEST_URLS=")).split("=", 1)[1].split(",")
-    others = [f"http://10.99.0.{i}:8000" for i in range(1, 8) if i != node]
-    assert sorted(peers) == sorted(others)  # les 6 autres backends, une fois chacun
-    assert peers[:3] == ["http://10.99.0.1:8000", "http://10.99.0.2:8000", "http://10.99.0.3:8000"]  # votants d'abord
+@pytest.mark.parametrize("node, cluster, services", [
+    (2, ETCD_CLUSTER + ",node2=http://10.99.0.2:2380", ""),  # node2 ajoute a ETCD_INITIAL_CLUSTER : etcd lance
+    (6, "node1=http://10.99.0.1:2380,node7=http://10.99.0.7:2380", " --no-deps patroni backend"),  # node6 retire
+])
+def test_voter_role_read_from_etcd_initial_cluster_not_from_the_number(h, node, cluster, services):
+    """INV-204 : seule source, ETCD_INITIAL_CLUSTER du .env.prod.nodeN (plus de `^[4-7]$`)."""
+    f = h / "opt" / f".env.prod.node{node}"
+    f.write_text("".join(f"ETCD_INITIAL_CLUSTER={cluster}\n" if l.startswith("ETCD_INITIAL_CLUSTER=") else l + "\n"
+                         for l in f.read_text().splitlines()))
+    rc, calls, out = run(h, node)
+    assert rc == 0, out
+    assert calls[-1] == f"compose --env-file .env.prod.node{node} -p node{node} up -d{services}", calls
 
 
-@pytest.mark.parametrize("node", [1, 2, 3, 4, 5])
-def test_existing_nodes_peer_with_node6_and_node7_last(node):
-    env = (REPO / f".env.prod.node{node}").read_text().splitlines()
-    peers = next(l for l in env if l.startswith("PEER_TEST_URLS=")).split("=", 1)[1].split(",")
-    assert peers[-2:] == ["http://10.99.0.6:8000", "http://10.99.0.7:8000"]
-    assert len(peers) == 6 and len(set(peers)) == 6
+@pytest.mark.parametrize("node", [1, 2, 3, 4, 5, 6, 7])
+def test_prod_env_file_node_n_is_wireguard_10_99_0_n(node):
+    """INV-204 : nom = nodeN, adresse = 10.99.0.N, memes ETCD_HOSTS / ETCD_INITIAL_CLUSTER dans les 7 fichiers."""
+    env = env_of(node)
+    assert (env["NODE_NAME"], env["ADVERTISE_HOST"]) == (f"node{node}", f"10.99.0.{node}")
+    assert (env["ETCD_HOSTS"], env["ETCD_INITIAL_CLUSTER"]) == (ETCD_HOSTS, ETCD_CLUSTER)
+    assert env["PEER_TEST_URLS"].split(",") == [f"http://10.99.0.{i}:8000" for i in PEERS[node]]
+    assert sorted(PEERS[node]) == [i for i in range(1, 8) if i != node]  # les 6 autres backends, une fois chacun

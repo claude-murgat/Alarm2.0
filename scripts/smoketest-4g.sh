@@ -16,8 +16,8 @@ set -uo pipefail
 
 APN="${APN:-orange}"   # SIM réelle onsite-2 = Sosh (MVNO Orange) → APN 'orange'. Free Mobile = 'free'.
 WDM="${WDM:-/dev/cdc-wdm0}"
-NODE3="${NODE3:-51.210.105.102}"   # IP publique OVH (mesh WG)
-NODE3_WG="${NODE3_WG:-10.99.0.1}"  # IP Wireguard NODE3
+OVH="${OVH:-51.210.105.102}"   # IP publique OVH (mesh WG)
+OVH_WG="${OVH_WG:-10.99.0.1}"  # IP Wireguard OVH
 KEEP_UP=0; DO_FAILOVER=0
 for a in "$@"; do case "$a" in
   --keep-up) KEEP_UP=1 ;;
@@ -106,8 +106,8 @@ info "egress fibre = ${FIB_PUB:-?}   egress 4G = ${CAR_PUB:-?}"
 if [ -n "$CAR_PUB" ] && [ "$CAR_PUB" != "$FIB_PUB" ]; then ok "internet via 4G OK, IP opérateur distincte"; else ko "pas d'IP opérateur 4G distincte"; fi
 # (b) latence brute 4G
 ping -I "$IF" -c3 -W3 1.1.1.1 >/dev/null 2>&1 && ok "ping 1.1.1.1 via 4G" || ko "ping 1.1.1.1 via 4G KO"
-# (c) NODE3 cloud joignable par la 4G
-ping -I "$IF" -c3 -W3 "$NODE3" >/dev/null 2>&1 && ok "ping NODE3 ($NODE3) via 4G" || ko "ping NODE3 via 4G KO"
+# (c) OVH joignable par la 4G
+ping -I "$IF" -c3 -W3 "$OVH" >/dev/null 2>&1 && ok "ping OVH ($OVH) via 4G" || ko "ping OVH via 4G KO"
 # (d) le routage de prod n'a PAS bougé : trafic non-bindé sort toujours par la fibre
 if ip route get 1.1.1.1 2>/dev/null | grep -q "dev $FIBER_DEV"; then ok "route par défaut intacte (fibre $FIBER_DEV)"; else ko "ROUTE DÉFAUT MODIFIÉE — anormal"; fi
 # (e) compteur data consommée
@@ -125,10 +125,10 @@ if [ "$DO_FAILOVER" -eq 1 ]; then
   ip route del default via "$FIBER_GW" dev "$FIBER_DEV" metric 9000 2>/dev/null   # nettoie un résidu éventuel
   ip route del default via "$FIBER_GW" dev "$FIBER_DEV" 2>/dev/null                # RETIRE la fibre → 4G (métrique 300) devient le défaut
   sleep 2
-  ip route get "$NODE3" 2>/dev/null | grep -q "dev $IF" && ok "egress NODE3 bascule sur 4G" || ko "pas de bascule egress"
+  ip route get "$OVH" 2>/dev/null | grep -q "dev $IF" && ok "egress OVH bascule sur 4G" || ko "pas de bascule egress"
   wg show wg0 latest-handshakes 2>/dev/null | grep -q . && ok "WG wg0 a des handshakes" || info "WG : pas d'info (wg absent ?)"
-  ping -c3 -W4 "$NODE3_WG" >/dev/null 2>&1 && ok "ping NODE3 WG ($NODE3_WG) via tunnel sur 4G" || ko "NODE3 WG injoignable sur 4G"
-  curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://$NODE3_WG:8000/health" 2>/dev/null | grep -q 200 && ok "/health cloud OK via 4G" || info "/health cloud : non vérifié"
+  ping -c3 -W4 "$OVH_WG" >/dev/null 2>&1 && ok "ping OVH WG ($OVH_WG) via tunnel sur 4G" || ko "OVH WG injoignable sur 4G"
+  curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://$OVH_WG:8000/health" 2>/dev/null | grep -q 200 && ok "/health cloud OK via 4G" || info "/health cloud : non vérifié"
   if command -v patronictl >/dev/null && [ -f /opt/alarm/patroni/patroni.yml ]; then
     n="$(patronictl -c /opt/alarm/patroni/patroni.yml list 2>/dev/null | grep -cE 'Leader|Replica' || echo 0)"
     [ "$n" -ge 2 ] && ok "Patroni voit $n membres" || info "Patroni : $n membres visibles"

@@ -1,10 +1,11 @@
 """Logique pure : panneau resilience (INV-175) — ce que le systeme fait encore quand des noeuds
 ou des passerelles tombent.
 
-Topologie de prod : node1/node2 Izeron (« Legacy », bientot retires), node3 OVH, node4/node5
-Beaufort, node6/node7 Izeron ; voteurs etcd node1-3 (node3, node6, node7 apres le demenagement) ;
-node3 seul relais entre les sites et facade publique de l'app ; passerelles onsite-2 (sur node2) et
-alarm-1 (sur node4). Tout vient de SystemConfig (sites.py), rien n'est fige ici.
+Topologie de prod (noeud N = 10.99.0.N depuis le 2026-12-18, INV-204) : node1 OVH, node2/node3 Beaufort,
+node4/node5 Izeron (alarm-3/4), node6/node7 Izeron (onsite-1/2, « Legacy », bientot retires) ; voteurs etcd
+node1, node6, node7 (node1, node4, node5 apres le demenagement) ; node1 seul relais entre les sites et facade
+publique de l'app ; passerelles onsite-2 (sur node7) et alarm-1 (sur node2). Tout vient de SystemConfig
+(sites.py), sauf `public_nodes` (OVH) ; rien d'autre n'est fige ici.
 `alerted_by` (« Prevenu », 2026-11-10) : les emails que le code envoie aujourd'hui, qui les envoie et
 apres combien de temps. Sans leader, seul INV-170 part (de chaque noeud debout) ; le relais SMTP (Gmail,
 joint par l'acces Internet de chaque noeud) n'est coupe par aucun scenario.
@@ -31,7 +32,7 @@ class Topology:
     voters: frozenset
     relay: frozenset
     gateways: tuple
-    public_nodes: frozenset = frozenset({"node3"})
+    public_nodes: frozenset = frozenset({"node1"})  # OVH (INV-204)
     default_site: str = "izeron"
     retiring: frozenset = frozenset()  # retiring_nodes (INV-161) : scenario « Legacy debranche »
 

@@ -17,7 +17,7 @@
 
 - **Où** : nœuds on-site uniquement (`onsite-1` 192.168.1.50, `onsite-2` 192.168.1.51). Le module
   est physiquement branché et visible sur onsite-2 (cf [`PROVISIONING_ONSITE.md`](PROVISIONING_ONSITE.md) §1).
-  **NODE3 cloud n'a pas de modem** (N/A, cf §22ter).
+  **OVH (node1, cloud) n'a pas de modem** (N/A, cf §22ter).
 - **Mode réel (onsite-2)** : le module énumère en **QMI** (`qmi_wwan`), pas en ECM. Vérifier le mode
   avant toute chose :
   ```bash
@@ -317,7 +317,7 @@ IF=wwp0s20f0u3i5   # onsite-2, 2026-10-19 (`ip -br link | grep ww`)
 curl --interface "$IF" -s https://api.ipify.org ; echo
 # (b) latence brute 4G
 ping -I "$IF" -c4 1.1.1.1
-# (c) le cloud OVH (NODE3) est joignable par la 4G
+# (c) le cloud OVH (node1) est joignable par la 4G
 ping -I "$IF" -c4 51.210.105.102
 # (d) le routage de prod n'a PAS bougé (doit sortir via la box 192.168.1.1) :
 ip route get 1.1.1.1
@@ -348,8 +348,8 @@ sudo ip route del default via "$GW_BOX" dev "$DEV_BOX" metric 0
 
 # (2) VALIDATIONS pendant la bascule :
 ip route get 51.210.105.102                       # doit sortir via wwp0s20f0u4i5
-sudo wg show wg0 latest-handshakes                # handshake NODE3 < ~130 s
-ping -c4 10.99.0.1                                 # NODE3 via le tunnel WG, sur 4G
+sudo wg show wg0 latest-handshakes                # handshake OVH < ~130 s
+ping -c4 10.99.0.1                                 # OVH (node1) via le tunnel WG, sur 4G
 sudo -u alarm patronictl -c /opt/alarm/patroni/patroni.yml list   # 3 membres, lag borné
 curl -s http://10.99.0.1:8000/health              # backend cloud joignable via WG/4G
 curl -s https://fcm.googleapis.com -o /dev/null -w '%{http_code}\n'  # Google FCM joignable
@@ -373,7 +373,7 @@ sudo systemctl start alarm-wan-failover
 | # | Vérification | Attendu |
 |---|---|---|
 | 1 | `ip route get 51.210.105.102` (pendant bascule) | egress `dev wwp0s20f0u4i5` |
-| 2 | `wg show wg0 latest-handshakes` | handshake NODE3 récent (< ~130 s) |
+| 2 | `wg show wg0 latest-handshakes` | handshake OVH récent (< ~130 s) |
 | 3 | `ping 10.99.0.1` | répond via le tunnel (perte < 5 %) |
 | 4 | `patronictl list` | 3 membres visibles, replication lag borné |
 | 5 | `/health` cloud + `fcm.googleapis.com` | joignables |

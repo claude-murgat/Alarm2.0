@@ -5,17 +5,17 @@
 #   netcut : coupe le tunnel wg0 du noeud via le helper root de la cible
 #            (sudo -n alarm-chaos-net cut T*60), qui le remet lui-meme a T.
 #
-# Tourne via alarm-chaos.timer (1 min) sur NODE3 cloud — le seul noeud qui voit
+# Tourne via alarm-chaos.timer (1 min) sur OVH (node1) — le seul noeud qui voit
 # les 7 cibles via le mesh WG, comme alarm-cd-orchestrate. Livre desactive et
 # installe a la main (cf docs/CD_DESIGN.md « Panne controlee »). D'ou netcut
-# refuse sur node3 (INV-177) : couper OVH rendrait ce runner aveugle.
+# refuse sur node1 (INV-177) : couper OVH rendrait ce runner aveugle.
 #
 # Garantie INV-178 : la restauration est ARMEE SUR LA CIBLE avant d'agir.
 #   stop   : `docker update --restart=always` (un reboot de l'hote relance les conteneurs) et
 #            setsid nohup sh -c 'sleep ... ; docker start ...', detachee de la session SSH,
 #            prouvee par ARMED puis pgrep ;
 #   netcut : timer systemd root alarm-chaos-restore pose par le helper.
-# Le noeud revient meme si ce runner, NODE3 ou le reseau disparaissent.
+# Le noeud revient meme si ce runner, OVH ou le reseau disparaissent.
 # INV-177 : etcd de chaque voteur sonde juste avant d'agir.
 #
 # Verrou partage avec l'orchestrateur CD (${STATE_DIR}/orchestrate.lock) : pas de
@@ -33,9 +33,9 @@ LOCK_FILE="${LOCK_FILE:-${STATE_DIR}/orchestrate.lock}"
 MINUTE_SECONDS="${MINUTE_SECONDS:-60}"
 HEALTHY_TIMEOUT="${HEALTHY_TIMEOUT:-300}"
 NODE_IPS="10.99.0.1 10.99.0.2 10.99.0.3 10.99.0.4 10.99.0.5 10.99.0.6 10.99.0.7"
-# IP WG par nom de projet compose (cf alarm-cd-orchestrate.sh NODE_IP, indexe par numero).
-declare -A NODE_IP=([node1]=10.99.0.2 [node2]=10.99.0.3 [node3]=10.99.0.1 [node4]=10.99.0.4 [node5]=10.99.0.5
-                    [node6]=10.99.0.6 [node7]=10.99.0.7)
+# IP WG par nom de projet compose : noeud N = 10.99.0.N (INV-204) ; un nom hors node1..node7 reste inconnu.
+declare -A NODE_IP=()
+for i in 1 2 3 4 5 6 7; do NODE_IP[node$i]=10.99.0.$i; done
 
 log() { echo "[alarm-chaos] $*" >&2; }
 py() { python3 -c "import sys, json; d = json.load(sys.stdin); $1"; }
@@ -142,8 +142,8 @@ fail() {
 LEADER_BEFORE=$(cluster_leader)
 post_event started "{\"leader_before\":\"$LEADER_BEFORE\"}"
 if [[ "$MODE" != "stop" && "$MODE" != "netcut" ]]; then fail "mode $MODE inconnu de ce runner"; fi
-# INV-177 : le backend refuse deja netcut node3 ; ce runner vit sur node3, il refuse aussi.
-if [[ "$MODE" == netcut && ",$NODES," == *,node3,* ]]; then fail "coupure reseau de node3 refusee : ce runner y vit (INV-177)"; fi
+# INV-177 : le backend refuse deja netcut node1 (OVH) ; ce runner vit sur node1, il refuse aussi.
+if [[ "$MODE" == netcut && ",$NODES," == *,node1,* ]]; then fail "coupure reseau de node1 refusee : ce runner y vit (INV-177)"; fi
 
 # INV-177 : etat REEL d'etcd juste avant d'agir (un etcd deja tombe + un voteur arrete = quorum perdu).
 [[ -n "$VOTERS" ]] || fail "voteurs etcd absents de /internal/chaos/next : rien n'est arrete"

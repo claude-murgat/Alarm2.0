@@ -57,8 +57,8 @@ machine) dans `/etc/alarm-gateway.env`, `SMTP_*` dans `/opt/alarm/.env.prod.{nod
 ## Supervision disque (garde-fou anti-saturation)
 
 Le **2026-06-22** le cluster est tombé en entier (plus de leader Patroni, alarme
-incapable de sonner) parce que du **WAL a saturé les disques** de node1 (207 Go de WAL
-→ 100 %) et de node3 (cloud, 100 %) ; PostgreSQL ne redémarrait plus. Surtout, la panne
+incapable de sonner) parce que du **WAL a saturé les disques** d'onsite-1 (alors node1, 207 Go de WAL
+→ 100 %) et d'OVH (alors node3, 100 %) ; PostgreSQL ne redémarrait plus. Surtout, la panne
 est restée **silencieuse 2,5 jours** : *rien* ne surveillait le remplissage disque.
 
 `alarm-disk-check.timer` (15 min) lance [`scripts/disk-check.sh`](../../scripts/disk-check.sh),
@@ -69,8 +69,8 @@ même voie SMTP que le watchdog modem — [`scripts/send-alert-email.py`](../../
 mêmes secrets `/opt/alarm/.env.prod.*`. Aucune dépendance (bash + `df` + `python3` stdlib).
 
 Posé sur **les 3 nœuds** par `install.sh` (le timer est `enable --now` : une sonde
-read-only sans risque, et ne pas la démarrer reproduirait l'incident). **node3** (cloud,
-sans modem) n'a besoin que de la sonde + des `SMTP_*` dans `/opt/alarm/.env.prod.{node3,secrets}`
+read-only sans risque, et ne pas la démarrer reproduirait l'incident). **OVH** (node1, cloud,
+sans modem) n'a besoin que de la sonde + des `SMTP_*` dans `/opt/alarm/.env.prod.{node1,secrets}`
 — les avertissements modem de `install.sh` y sont attendus et sans effet.
 
 ```bash
