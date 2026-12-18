@@ -79,6 +79,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.patroni
+    # INV-205 : Patroni 4.1.5 ne lit aucun tag dans l'environnement, seulement dans son fichier : failover_priority
+    # du noeud (PATRONI_FAILOVER_PRIORITY du .env, 2 sur OVH node1, defaut 1 = celui de Patroni) ajoute a une copie.
+    command: ["sh", "-c", "{ cat /etc/patroni/patroni.yml; echo; echo 'tags: {failover_priority: ${PATRONI_FAILOVER_PRIORITY:-1}}'; } > /tmp/patroni.yml && exec patroni /tmp/patroni.yml"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
