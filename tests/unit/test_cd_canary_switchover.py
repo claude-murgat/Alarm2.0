@@ -12,7 +12,8 @@ demandee (sans `after.json`, la bascule ne se termine jamais). Le backend du lea
 primary sur /health (attendu apres chaque bascule et chaque redemarrage, INV-197).
 
 Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N ; sans --voters, le canary lit les votants
-(node1, node6, node7) dans ETCD_INITIAL_CLUSTER des vrais `.env.prod.nodeN` du depot (ALARM_DIR).
+dans ETCD_INITIAL_CLUSTER des vrais `.env.prod.nodeN` du depot (ALARM_DIR) : node1, node4, node5 depuis le jour
+du demenagement (INV-090 ; alarm-3/alarm-4 = node4/node5, onsite-1/2 = node6/node7 retires).
 """
 import json
 import os
@@ -105,19 +106,19 @@ def switchovers(calls):
 
 
 def test_leader_target_switches_over_then_restarts(h):
-    rc, calls, err = run(h, 6, [leader("node6"), member("node7"), member("node1", lag=10), member("node2")],
-                         after=[member("node6"), leader("node7"), member("node1"), member("node2")])
+    rc, calls, err = run(h, 4, [leader("node4"), member("node5"), member("node1", lag=10), member("node2")],
+                         after=[member("node4"), leader("node5"), member("node1"), member("node2")])
     assert rc == 0, err
-    assert switchovers(calls) == [{"leader": "node6", "candidate": "node7"}]
-    assert idx(calls, "http://10.99.0.6:8008/switchover")  # l'API Patroni du leader (node6)
-    restart = idx(calls, "start-prod-node.sh --pull 6")
+    assert switchovers(calls) == [{"leader": "node4", "candidate": "node5"}]
+    assert idx(calls, "http://10.99.0.4:8008/switchover")  # l'API Patroni du leader (node4)
+    restart = idx(calls, "start-prod-node.sh --pull 4")
     assert restart and idx(calls, ":8008/switchover")[0] < restart[0]
     assert events(calls) == [("switchover", "success"), ("canary_start", "in_progress"),
                              ("canary_promoted", "success")]
 
 
 def test_replica_target_restarts_without_switchover(h):
-    rc, calls, err = run(h, 2, [leader("node6"), member("node7"), member("node2")])
+    rc, calls, err = run(h, 2, [leader("node4"), member("node5"), member("node2")])
     assert rc == 0, err
     assert switchovers(calls) == []
     assert idx(calls, "start-prod-node.sh --pull 2")
@@ -126,14 +127,14 @@ def test_replica_target_restarts_without_switchover(h):
 
 @pytest.mark.parametrize("case, cluster, posted, msg", [
     # Aucun replica sain : pas streaming, ancienne timeline, `nofailover`.
-    ("no_candidate", [leader("node6"), member("node7", state="running"), member("node1", tl=289),
+    ("no_candidate", [leader("node4"), member("node5", state="running"), member("node1", tl=289),
                       member("node2", tags={"nofailover": True})], 0, "aucun replica sain"),
-    # Bascule demandee, mais node6 reste leader (pas d'after.json).
-    ("timeout", [leader("node6"), member("node7")], 1, "non terminee"),
+    # Bascule demandee, mais node4 reste leader (pas d'after.json).
+    ("timeout", [leader("node4"), member("node5")], 1, "non terminee"),
     ("unreadable", None, 0, "illisible"),
 ])
 def test_leader_without_completed_switchover_is_not_restarted(h, case, cluster, posted, msg):
-    rc, calls, err = run(h, 6, cluster)
+    rc, calls, err = run(h, 4, cluster)
     assert rc == 3, err  # pas pret : reporte au prochain passage (INV-167)
     assert msg in err
     assert len(switchovers(calls)) == posted
@@ -144,29 +145,29 @@ def test_leader_without_completed_switchover_is_not_restarted(h, case, cluster, 
 
 
 @pytest.mark.parametrize("replicas, pending, chosen", [
-    # Un votant etcd (1, 6, 7, lus dans les .env.prod.nodeN) avant un non votant, meme mieux synchronise.
-    ([member("node7", lag=5_000_000), member("node2", lag=0)], None, "node7"),
+    # Un votant etcd (1, 4, 5, lus dans les .env.prod.nodeN) avant un non votant, meme mieux synchronise.
+    ([member("node5", lag=5_000_000), member("node2", lag=0)], None, "node5"),
     # Entre votants : le plus petit lag.
-    ([member("node7", lag=900), member("node1", lag=10)], None, "node1"),
+    ([member("node5", lag=900), member("node1", lag=10)], None, "node1"),
     # Jamais un replica en retard d'une timeline.
-    ([member("node7", tl=289), member("node1", lag=50)], None, "node1"),
+    ([member("node5", tl=289), member("node1", lag=50)], None, "node1"),
     # Pas un noeud encore a redemarrer dans ce passage, s'il y a mieux (meme un non votant).
-    ([member("node7"), member("node2")], "7", "node2"),
+    ([member("node5"), member("node2")], "5", "node2"),
     # Tous a redemarrer : on en prend un quand meme (le plus petit lag).
-    ([member("node7", lag=10), member("node1", lag=0)], "7 1", "node1"),
+    ([member("node5", lag=10), member("node1", lag=0)], "5 1", "node1"),
 ], ids=["voter-first", "lag", "timeline", "not-pending", "all-pending"])
 def test_candidate_choice(h, replicas, pending, chosen):
-    rc, calls, err = run(h, 6, [leader("node6"), *replicas], pending=pending,
-                         after=[member("node6"), leader(chosen)])
+    rc, calls, err = run(h, 4, [leader("node4"), *replicas], pending=pending,
+                         after=[member("node4"), leader(chosen)])
     assert rc == 0, err
-    assert switchovers(calls) == [{"leader": "node6", "candidate": chosen}]
+    assert switchovers(calls) == [{"leader": "node4", "candidate": chosen}]
 
 
 @pytest.mark.parametrize("extra, chain_end", [(("--chain-end",), True), ((), False)])
 def test_chain_end_flag_marks_the_canary_promoted_event(h, extra, chain_end):
     """INV-204 : fin de chaine (email « Deploiement complet ») = `--chain-end`, passe par l'orchestrateur au
     dernier noeud de NODES_ORDER ; le canary le pose dans les details de son canary_promoted, seulement la."""
-    rc, calls, err = run(h, 6, [leader("node1"), member("node6")], extra=extra)
+    rc, calls, err = run(h, 4, [leader("node1"), member("node4")], extra=extra)
     assert rc == 0, err
     posts = {re.search(r'"kind": "(\w+)"', c)[1]: c for c in calls if "/api/deployments/events" in c}
     assert ('"chain_end": true' in posts["canary_promoted"]) is chain_end

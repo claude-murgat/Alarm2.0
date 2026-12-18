@@ -7,9 +7,10 @@ aucun site, pendant 2 jours (4 versions jamais deployees), plus 1 h de cooldown 
 Le vrai script tourne (copie dans un dossier temporaire, a cote d'un faux `alarm-cd-canary.sh`
 resolu via son SCRIPT_DIR) contre de faux `docker` / `ssh` (PATH) qui journalisent leurs appels.
 
-Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N, ordre `1 5 4 3 2 7 6` (OVH, alarm-4, alarm-3,
-alarm-2, alarm-1, onsite-2, onsite-1), votants node1, node6, node7 lus dans ETCD_INITIAL_CLUSTER des vrais
-`.env.prod.nodeN` du depot (ALARM_DIR). Beaufort = node2, node3 ; alarm-3/alarm-4 = node4, node5.
+Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N. Etat final du jour du demenagement (INV-090) :
+5 noeuds, ordre `1 5 4 3 2` (OVH, alarm-4, alarm-3, alarm-2, alarm-1 ; onsite-1/2 = node6/node7 retires), votants
+node1, node4, node5 (OVH, Izeron) lus dans ETCD_INITIAL_CLUSTER des vrais `.env.prod.nodeN` du depot (ALARM_DIR).
+Beaufort = node2, node3 (non votants) ; fin de chaine = node2.
 """
 import fcntl
 import os
@@ -24,7 +25,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.no_mutation]
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "alarm-cd-orchestrate.sh"
-IP = {n: f"10.99.0.{n}" for n in range(1, 8)}  # INV-204 : noeud N = 10.99.0.N
+IP = {n: f"10.99.0.{n}" for n in range(1, 6)}  # INV-204 : noeud N = 10.99.0.N ; 5 noeuds (jour du demenagement)
 DIGEST = "sha256:" + "b" * 64
 
 DOCKER = '#!/usr/bin/env bash\necho "ghcr.io/claude-murgat/alarm-backend@$(cat "$H/digest")"\n'
@@ -33,7 +34,7 @@ for a in "$@"; do case "$a" in alarm@*) ip=${a#alarm@} ;; esac; done
 echo "$ip" >> "$H/ssh.log"
 case " $(cat "$H/down" 2>/dev/null) " in *" $ip "*) exit 255 ;; esac
 """
-# Decouverte du leader Patroni (GET /health des 7 noeuds) : journalisee ; seule l'IP de `primary` repond.
+# Decouverte du leader Patroni (GET /health des 5 noeuds) : journalisee ; seule l'IP de `primary` repond.
 CURL = r"""#!/usr/bin/env bash
 echo "$*" >> "$H/curl.log"
 p=$(cat "$H/primary" 2>/dev/null)
@@ -100,9 +101,9 @@ def at_digest(h):
 def test_beaufort_down_does_not_block_other_sites_then_catches_up(cd):
     rc, deployed, err = run(cd, down=(2, 3))
     assert rc == 0, err
-    assert deployed == [1, 5, 4, 7, 6]
+    assert deployed == [1, 5, 4]
     assert outcome(cd) == "partial"
-    assert at_digest(cd) == [1, 4, 5, 6, 7]
+    assert at_digest(cd) == [1, 4, 5]
     assert "node2 injoignable : reporte au prochain passage" in err
 
     # Tick suivant, Beaufort revenu : seuls 3 et 2, tout de suite (pas de cooldown).
@@ -110,28 +111,34 @@ def test_beaufort_down_does_not_block_other_sites_then_catches_up(cd):
     assert rc == 0, err
     assert deployed == [3, 2]
     assert outcome(cd) == "success"
-    assert at_digest(cd) == [1, 2, 3, 4, 5, 6, 7]
+    assert at_digest(cd) == [1, 2, 3, 4, 5]
 
 
-def test_alarm3_alarm4_switched_off_do_not_block_the_others(cd):
-    """2026-11-05 : alarm-3/alarm-4 (node4/node5) annonces avant leur installation (eteints au 2026-12-18) :
-    reportes a chaque passage."""
-    rc, deployed, err = run(cd, down=(4, 5))
-    assert rc == 0, err
-    assert deployed == [1, 3, 2, 7, 6]
-    assert outcome(cd) == "partial"
-    assert "node5 injoignable : reporte au prochain passage" in err
-    assert "node4 injoignable : reporte au prochain passage" in err
-
-    rc, deployed, err = run(cd)  # installes : deployes au tick suivant, les autres sautes
-    assert (rc, deployed) == (0, [5, 4]), err
+def test_first_pass_deploys_the_5_nodes_and_never_onsite_1_2(cd):
+    """Jour du demenagement (INV-090) : onsite-1/2 (node6/node7) retires, jamais sondes ni deployes
+    (aucun node6.digest / node7.digest)."""
+    rc, deployed, err = run(cd)
+    assert (rc, deployed) == (0, [1, 5, 4, 3, 2]), err
     assert outcome(cd) == "success"
+    assert not {"10.99.0.6", "10.99.0.7"} & set((cd / "ssh.log").read_text().split())
 
 
-def test_voter_down_no_voter_restarted_non_voters_deployed(cd):
-    rc, deployed, err = run(cd, down=(7,))
+@pytest.mark.parametrize("voter", [1, 4, 5])
+def test_voter_down_no_voter_restarted_non_voters_deployed(cd, voter):
+    rc, deployed, err = run(cd, down=(voter,))
     assert rc == 0, err
-    assert deployed == [5, 4, 3, 2]
+    assert deployed == [3, 2]
+    assert outcome(cd) == "partial"
+    assert "quorum" in err
+
+
+def test_voter_at_digest_but_unreachable_blocks_the_other_voters(cd):
+    """Le preflight couvre TOUS les votants des qu'un votant est a deployer, meme ceux deja a jour : alarm-4
+    (node5) injoignable, alarm-3 (node4) n'est pas redemarre (2 etcd sur 3 seulement)."""
+    for n in IP:
+        (cd / "state" / f"node{n}.digest").write_text(DIGEST if n != 4 else "sha256:old")
+    rc, deployed, err = run(cd, down=(5,))
+    assert (rc, deployed) == (0, []), err
     assert outcome(cd) == "partial"
     assert "quorum" in err
 
@@ -220,16 +227,17 @@ def test_skips_while_chaos_runner_holds_the_default_lock(cd):
 
 
 def test_unready_beaufort_node_is_deferred_without_halting_izeron(cd):
-    """2026-11-02 : alarm-1 sur sa 4G de secours, DNS mort, registre illisible -> canary exit 3."""
-    rc, deployed, err = run(cd, unready=(2,))
+    """2026-11-02 : alarm-1 sur sa 4G de secours, DNS mort, registre illisible -> canary exit 3. Ici alarm-2
+    (node3), avant-dernier : alarm-1 (node2) deploye quand meme."""
+    rc, deployed, err = run(cd, unready=(3,))
     assert rc == 0, err
-    assert deployed == ORDER  # 2 tente, reporte ; 7 et 6 deployes quand meme
+    assert deployed == ORDER  # 3 tente, reporte ; 2 deploye quand meme
     assert outcome(cd) == "partial"
-    assert at_digest(cd) == [1, 3, 4, 5, 6, 7]
-    assert "node2 pas pret : reporte au prochain passage" in err
+    assert at_digest(cd) == [1, 2, 4, 5]
+    assert "node3 pas pret : reporte au prochain passage" in err
 
-    rc, deployed, err = run(cd)  # pas de cooldown : node2 repris au tick suivant
-    assert (rc, deployed) == (0, [2]), err
+    rc, deployed, err = run(cd)  # pas de cooldown : node3 repris au tick suivant
+    assert (rc, deployed) == (0, [3]), err
     assert outcome(cd) == "success"
 
 
@@ -237,13 +245,13 @@ def test_unready_voter_defers_the_following_voters(cd):
     """Un votant pas pret est peut-etre tombe : redemarrer un autre votant perdrait le quorum."""
     rc, deployed, err = run(cd, unready=(1,))
     assert rc == 0, err
-    assert deployed == [1, 5, 4, 3, 2]  # 7 et 6 (votants) reportes sans etre touches
+    assert deployed == [1, 3, 2]  # 5 et 4 (votants) reportes sans etre touches
     assert outcome(cd) == "partial"
-    assert at_digest(cd) == [2, 3, 4, 5]
-    assert "node7 (votant) reporte" in err
+    assert at_digest(cd) == [2, 3]
+    assert "node5 (votant) reporte" in err
 
     rc, deployed, err = run(cd)
-    assert (rc, deployed) == (0, [1, 7, 6]), err
+    assert (rc, deployed) == (0, [1, 5, 4]), err
     assert outcome(cd) == "success"
 
 
@@ -257,14 +265,14 @@ def test_canary_told_the_nodes_still_to_restart_and_the_voters(cd):
     def opt(n, name):
         return args[n][args[n].index(name) + 1]
 
-    assert [opt(n, "--pending") for n in deployed] == [
-        "5 4 3 2 7 6", "4 3 2 7 6", "3 2 7 6", "2 7 6", "7 6", "6", ""]
-    assert {opt(n, "--voters") for n in deployed} == {"1 6 7"}  # INV-204 : lus dans les .env.prod.nodeN
-    # INV-204 : fin de chaine = dernier noeud de NODES_ORDER (node6), seul a recevoir --chain-end.
-    assert [n for n in deployed if "--chain-end" in args[n]] == [6]
+    assert [opt(n, "--pending") for n in deployed] == ["5 4 3 2", "4 3 2", "3 2", "2", ""]
+    assert {opt(n, "--voters") for n in deployed} == {"1 4 5"}  # INV-204 : lus dans les .env.prod.nodeN
+    # INV-204 : fin de chaine = dernier noeud de NODES_ORDER (node2 depuis le jour du demenagement), seul a
+    # recevoir --chain-end.
+    assert [n for n in deployed if "--chain-end" in args[n]] == [2]
 
 
-ORDER = [1, 5, 4, 3, 2, 7, 6]
+ORDER = [1, 5, 4, 3, 2]
 
 
 def test_voters_read_from_etcd_initial_cluster_of_the_env_files(cd, tmp_path):
@@ -278,7 +286,7 @@ def test_voters_read_from_etcd_initial_cluster_of_the_env_files(cd, tmp_path):
     rc, deployed, err = run(cd, alarm_dir=d)
     assert (rc, deployed) == (0, ORDER), err
     args = (cd / "args.5").read_text().split("\n")
-    assert args[args.index("--voters") + 1] == "1 2 6 7"
+    assert args[args.index("--voters") + 1] == "1 2 4 5"
 
 
 def test_no_voter_readable_nothing_deployed(cd, tmp_path):
@@ -303,8 +311,8 @@ def test_image_promoted_during_a_pass_triggers_a_new_pass_right_away(cd):
 
 
 def test_new_pass_bounded_to_three_per_tick(cd):
-    """Garde-fou : une image promue a chaque passage (node6 = dernier canary) -> 3 passages, puis le tick suivant."""
-    rc, deployed, err = run(cd, promote=(6, 6, 6, 6))
+    """Garde-fou : une image promue a chaque passage (node2 = dernier canary) -> 3 passages, puis le tick suivant."""
+    rc, deployed, err = run(cd, promote=(2, 2, 2, 2))
     assert rc == 0, err
     assert deployed == ORDER * 3
     assert "3 passages faits, repris au prochain tick" in err
@@ -315,22 +323,24 @@ def pending_of(h, node):
     return args[args.index("--pending") + 1]
 
 
-@pytest.mark.parametrize("primary, order", [(1, [5, 4, 3, 2, 7, 1, 6]), (7, ORDER), (6, ORDER), (None, ORDER)])
+@pytest.mark.parametrize("primary, order", [(1, [5, 4, 3, 1, 2]), (4, [1, 5, 3, 4, 2]), (3, ORDER), (2, ORDER),
+                                            (None, ORDER)])
 def test_patroni_leader_deployed_next_to_last(cd, primary, order):
     """INV-197 : 2026-11-13, OVH leader et premier du passage -> sa bascule (INV-187) ne pouvait aller que
     vers un noeud encore sur l'ancienne image (onsite-1), dont le backend n'est jamais devenu primary. Le leader
-    passe avant-dernier : node6 (onsite-1) reste la fin de chaine, sa bascule va vers un noeud deja a jour."""
+    passe avant-dernier : node2 (alarm-1, dernier depuis le jour du demenagement) reste la fin de chaine, sa
+    bascule va vers un noeud deja a jour."""
     rc, deployed, err = run(cd, primary=primary)
     assert (rc, deployed) == (0, order), err
     if primary == 1:
-        assert pending_of(cd, 1) == "6"
-        assert "--chain-end" in (cd / "args.6").read_text().split("\n")
+        assert pending_of(cd, 1) == "2"
+        assert "--chain-end" in (cd / "args.2").read_text().split("\n")
         assert "--chain-end" not in (cd / "args.1").read_text().split("\n")
 
 
 def test_deferred_node_still_counts_as_old_image_for_the_next_canaries(cd):
     """INV-197 : un noeud reporte (pas pret, injoignable) tourne encore l'ancienne image : pas un candidat prefere."""
-    rc, deployed, err = run(cd, unready=(5,))
+    # node3 (non votant) : un votant reporte reporterait aussi les votants suivants (INV-167).
+    rc, deployed, err = run(cd, unready=(3,))
     assert rc == 0, err
-    assert pending_of(cd, 4) == "5 3 2 7 6"
-    assert pending_of(cd, 6) == "5"
+    assert pending_of(cd, 2) == "3"

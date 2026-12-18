@@ -5,7 +5,9 @@ le badge « bientôt obsolète » de chaque noeud.
 Cluster de prod a 5 noeuds sur 3 lieux depuis le 2026-10-27 : OVH, onsite-1/2 (Izeron),
 alarm-1/2 (Beaufort simule) ; 7 noeuds depuis le 2026-11-05 : alarm-3/4 (futurs noeuds d'Izeron, non votants).
 Renumerotation du 2026-12-18 (INV-204) : node1 = OVH, node2/node3 = alarm-1/2, node4/node5 = alarm-3/4,
-node6/node7 = onsite-1/2. Patroni est simule : seule la requete /cluster est interceptee.
+node6/node7 = onsite-1/2. Jour du demenagement (INV-090) : onsite-1/2 retires des trois cles, node6/node7 y sont
+inconnus comme node9 (membres gardes ici pour le verifier). Patroni est simule : seule la requete /cluster est
+interceptee.
 """
 import io
 import json
@@ -67,21 +69,21 @@ def _by_name(data, field):
 def test_default_locations(client, patroni_cluster, no_stored_keys, monkeypatch):
     monkeypatch.setenv("NODE_NAME", "node1")
     data = client.get("/api/cluster").json()
-    assert _by_name(data, "location") == {"node6": "izeron", "node7": "izeron", "node1": "ovh",
+    assert _by_name(data, "location") == {"node6": None, "node7": None, "node1": "ovh",
                                           "node2": "beaufort", "node3": "beaufort",
                                           "node4": "izeron", "node5": "izeron", "node9": None}
     assert data["local_location"] == "ovh"
 
 
 def test_default_machines_and_retiring(client, patroni_cluster, no_stored_keys, monkeypatch):
-    """2026-11-05 : machine de chaque noeud ; onsite-1/onsite-2 bientot obsoletes. node9 inconnu :
-    son nom Patroni, jamais null (contrat de l'app Android)."""
+    """2026-11-05 : machine de chaque noeud. Jour du demenagement : plus aucun noeud bientot obsolete, onsite-1/2
+    (node6/node7) inconnus. Noeud inconnu : son nom Patroni, jamais null (contrat de l'app Android)."""
     monkeypatch.setenv("NODE_NAME", "node4")
     data = client.get("/api/cluster").json()
-    assert _by_name(data, "machine") == {"node6": "onsite-1", "node7": "onsite-2", "node1": "OVH",
+    assert _by_name(data, "machine") == {"node6": "node6", "node7": "node7", "node1": "OVH",
                                          "node2": "alarm-1", "node3": "alarm-2", "node4": "alarm-3",
                                          "node5": "alarm-4", "node9": "node9"}
-    assert _by_name(data, "retiring") == {"node6": True, "node7": True, "node1": False, "node2": False,
+    assert _by_name(data, "retiring") == {"node6": False, "node7": False, "node1": False, "node2": False,
                                           "node3": False, "node4": False, "node5": False, "node9": False}
     assert (data["local_node"], data["local_machine"], data["local_location"]) == ("node4", "alarm-3", "izeron")
 
@@ -107,17 +109,17 @@ def test_locations_follow_system_config(client, patroni_cluster, monkeypatch):
 
 def test_machines_and_retiring_follow_system_config(client, patroni_cluster, monkeypatch):
     """Une cle enregistree remplace son defaut entierement (pas de fusion)."""
-    _set("node_machines", "node4:alarm-3-izeron,node6:vieux-pc")
+    _set("node_machines", "node4:alarm-3-izeron,node5:vieux-pc")
     _set("retiring_nodes", "node2")
     try:
-        monkeypatch.setenv("NODE_NAME", "node6")
+        monkeypatch.setenv("NODE_NAME", "node5")
         data = client.get("/api/cluster").json()
         machine, retiring = _by_name(data, "machine"), _by_name(data, "retiring")
-        assert machine["node4"] == "alarm-3-izeron" and machine["node6"] == "vieux-pc"
+        assert machine["node4"] == "alarm-3-izeron" and machine["node5"] == "vieux-pc"
         assert machine["node2"] == "node2"  # absent de la cle enregistree -> nom Patroni
-        assert retiring["node2"] is True and retiring["node6"] is False and retiring["node7"] is False
+        assert retiring["node2"] is True and retiring["node5"] is False and retiring["node4"] is False
         group = _by_name(data, "group")  # le groupe suit retiring_nodes ; retiring -> toujours « Legacy (Izeron) »
-        assert (group["node2"], group["node6"]) == ("Legacy (Izeron)", "Izeron")
+        assert (group["node2"], group["node5"]) == ("Legacy (Izeron)", "Izeron")
         assert data["local_machine"] == "vieux-pc"
     finally:
         _set("node_machines", None)
@@ -129,7 +131,7 @@ def test_default_groups(client, patroni_cluster, no_stored_keys, monkeypatch):
     « Izeron », « Beaufort », « OVH », « Legacy (Izeron) » ; lieu inconnu -> « Lieu inconnu »."""
     monkeypatch.setenv("NODE_NAME", "node1")
     data = client.get("/api/cluster").json()
-    assert _by_name(data, "group") == {"node6": "Legacy (Izeron)", "node7": "Legacy (Izeron)", "node1": "OVH",
+    assert _by_name(data, "group") == {"node6": "Lieu inconnu", "node7": "Lieu inconnu", "node1": "OVH",
                                        "node2": "Beaufort", "node3": "Beaufort", "node4": "Izeron",
                                        "node5": "Izeron", "node9": "Lieu inconnu"}
 
@@ -141,6 +143,8 @@ def test_default_etcd_voters_are_the_etcd_initial_cluster_of_the_prod_env_files(
     import re
     from backend.app.sites import DEFAULT_ETCD_VOTERS
     repo = pathlib.Path(__file__).resolve().parents[2]
-    voters = [f"node{n}" for n in range(1, 8)
-              if re.search(rf"^ETCD_INITIAL_CLUSTER=(.*,)?node{n}=", (repo / f".env.prod.node{n}").read_text(), re.M)]
-    assert DEFAULT_ETCD_VOTERS.split(",") == voters == ["node1", "node6", "node7"]
+    names = [f.name.removeprefix(".env.prod.") for f in sorted(repo.glob(".env.prod.node*"))]
+    assert names == ["node1", "node2", "node3", "node4", "node5"]  # node6/node7 retires (jour du demenagement)
+    voters = [n for n in names
+              if re.search(rf"^ETCD_INITIAL_CLUSTER=(.*,)?{n}=", (repo / f".env.prod.{n}").read_text(), re.M)]
+    assert DEFAULT_ETCD_VOTERS.split(",") == voters == ["node1", "node4", "node5"]

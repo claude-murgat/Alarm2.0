@@ -161,10 +161,10 @@ def test_post_switchover_event_accepted(client):
 
 
 @pytest.mark.parametrize("node, details, emailed", [
-    ("node6", {"soak_seconds": 120, "chain_end": True}, True),   # dernier de NODES_ORDER (onsite-1)
+    ("node2", {"soak_seconds": 120, "chain_end": True}, True),   # dernier de NODES_ORDER (alarm-1, jour du demenagement)
     ("node1", {"soak_seconds": 120}, False),                     # OVH, premier du passage (ex-fin de chaine)
-    ("node6", {"soak_seconds": 120}, False),                     # lance a la main sans --chain-end
-    ("node6", None, False),
+    ("node2", {"soak_seconds": 120}, False),                     # lance a la main sans --chain-end
+    ("node2", None, False),
 ])
 def test_chain_end_email_only_with_chain_end_flag(client, admin_headers, node, details, emailed):
     """INV-204 : la fin de chaine vient de l'orchestrateur (details.chain_end), aucun nom de noeud code en dur."""

@@ -7,7 +7,8 @@ et /abort depuis des fichiers, enregistre les POST), avec MINUTE_SECONDS=1 pour 
 panne dure une seconde.
 
 Renumerotation du 2026-12-18 (INV-204) : noeud N = 10.99.0.N (OVH = node1, leader ici, alarm-1/alarm-2 = node2/node3,
-alarm-3 = node4, votants node6, node7, node1).
+alarm-3 = node4). Etat final du jour du demenagement (INV-090) : 5 noeuds, votants node1, node4, node5 ; onsite-1/2
+(node6/node7) retires, inconnus du runner.
 """
 import fcntl
 import json
@@ -71,9 +72,9 @@ case "$url" in
 esac
 """
 MEMBERS = [{"name": f"node{i}", "role": "leader" if i == 1 else "replica",
-            "state": "running" if i == 1 else "streaming"} for i in range(1, 8)]  # 7 noeuds depuis le 2026-11-05
+            "state": "running" if i == 1 else "streaming"} for i in range(1, 6)]  # 5 noeuds (jour du demenagement)
 NEXT = {"id": 7, "nodes": ["node2"], "mode": "stop", "minutes": 1, "status": "claimed",
-        "voters": ["node6", "node7", "node1"]}
+        "voters": ["node1", "node4", "node5"]}
 # relance, politique de compose remise, puis desarmement du filet de CE test (id 7) seulement
 RESTORE = "docker start c1 c2 && docker update --restart=unless-stopped c1 c2 >/dev/null && { pkill -f '[a]larm-chaos-7$' || true; }"
 
@@ -123,7 +124,7 @@ def test_stop_node2_probes_etcd_pins_restart_proves_arming_then_stops_and_restor
     rc, err = run(h)
     assert rc == 0, err
     curl = (h / "curl.log").read_text()
-    for ip in ("10.99.0.6", "10.99.0.7", "10.99.0.1"):  # etcd de node6, node7, node1 (voters de /next)
+    for ip in ("10.99.0.1", "10.99.0.4", "10.99.0.5"):  # etcd de node1, node4, node5 (voters de /next)
         assert f"GET http://{ip}:2379/health" in curl
     log = ssh_log(h)
     assert all(l.startswith("10.99.0.2 ") for l in log), log
@@ -207,13 +208,13 @@ def test_partial_stop_failure_restarts_every_listed_node_at_once(h):
 @pytest.mark.parametrize("mode", ["stop", "netcut"])
 def test_etcd_voter_unhealthy_stops_nothing(h, mode):
     claim(h, mode=mode)
-    (h / "etcd_down").write_text("http://10.99.0.7:2379/health\n")  # etcd de node7 tombe, Patroni sain
+    (h / "etcd_down").write_text("http://10.99.0.5:2379/health\n")  # etcd de node5 tombe, Patroni sain
     rc, err = run(h)
     assert rc == 1, err
     assert ssh_log(h) == []
     assert [p["kind"] for p in posted(h)] == ["started", "failed"]
     reason = posted(h)[1]["details"]["reason"]
-    assert "etcd" in reason and "node7" in reason
+    assert "etcd" in reason and "node5" in reason
 
 
 def test_cancel_or_alarm_during_window_restores_early(h):
@@ -393,3 +394,13 @@ def test_netcut_cut_without_effect_fails_and_restores(h, answer):
     assert [p["kind"] for p in posted(h)] == ["started", "failed"]
     reason = posted(h)[1]["details"]["reason"]
     assert "coupure non effective" in reason and "node2" in reason
+
+
+@pytest.mark.parametrize("node", ["node6", "node7"])
+def test_onsite_node_unknown_after_move_day_stops_nothing(h, node):
+    """Jour du demenagement (INV-090) : onsite-1/2 (node6/node7) retires de la liste du runner -> `failed` sans SSH."""
+    claim(h, nodes=[node])
+    rc, err = run(h)
+    assert rc == 1, err
+    assert ssh_log(h) == []
+    assert f"noeud inconnu du runner : {node}" in posted(h)[-1]["details"]["reason"]

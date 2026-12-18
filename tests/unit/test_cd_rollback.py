@@ -10,6 +10,7 @@ commande distante en local (bash -c) : un depot factice tient lieu de /opt/alarm
 
 Renumerotation du 2026-12-18 (INV-204) : cible nodeN = alarm@10.99.0.N ; non votant (`--no-deps patroni backend`)
 = noeud absent d'ETCD_INITIAL_CLUSTER de son `.env.prod.nodeN`, lu dans ALARM_DIR (/opt/alarm sur OVH).
+Etat final du jour du demenagement (INV-090) : votants node1, node4, node5 ; onsite-1/2 (node6/node7) retires, refuses.
 """
 import os
 import pathlib
@@ -59,16 +60,17 @@ def run(h, node, alarm_dir=REPO):
     env.pop("SECRET_KEY", None)  # seule source possible : le .env.prod.secrets factice
     p = subprocess.run(["bash", str(SCRIPT), "--node", str(node)], env=env,
                        capture_output=True, text=True, timeout=30)
-    calls = [tuple(line.split("\t")) for line in (h / "docker.log").read_text().splitlines()]
+    log = h / "docker.log"
+    calls = [tuple(line.split("\t")) for line in log.read_text().splitlines()] if log.exists() else []
     return p.returncode, calls, p.stderr
 
 
-# INV-204 : votants node1 (OVH), node6, node7 ; non votants node2 a node5, jamais de conteneur etcd.
+# INV-090/204 : votants node1 (OVH), node4, node5 (alarm-3/4, Izeron) ; non votants node2, node3 (Beaufort),
+# jamais de conteneur etcd.
 NO_ETCD = " --no-deps patroni backend"
 
 
-@pytest.mark.parametrize("node, services", [(1, ""), (2, NO_ETCD), (3, NO_ETCD), (4, NO_ETCD), (5, NO_ETCD),
-                                            (6, ""), (7, "")])
+@pytest.mark.parametrize("node, services", [(1, ""), (2, NO_ETCD), (3, NO_ETCD), (4, ""), (5, "")])
 def test_compose_up_receives_secret_key_from_env_prod_secrets(cd, node, services):
     rc, calls, err = run(cd, node)
     assert rc == 0, err
@@ -86,3 +88,11 @@ def test_voter_role_read_from_etcd_initial_cluster(cd, tmp_path):
     rc, calls, err = run(cd, 3, alarm_dir=tmp_path)
     assert rc == 0, err
     assert [args for args, _ in calls if " up -d" in args] == ["compose --env-file .env.prod.node3 -p node3 up -d"]
+
+
+@pytest.mark.parametrize("node", [6, 7])
+def test_onsite_nodes_refused_after_move_day(cd, node):
+    """Jour du demenagement (INV-090) : onsite-1/2 (node6/node7) retires, rien n'est touche (ni SSH, ni docker)."""
+    rc, calls, err = run(cd, node)
+    assert (rc, calls) == (1, []), err
+    assert not (cd / "ssh.log").exists() and not (cd / "targets").exists()

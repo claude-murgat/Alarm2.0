@@ -2,8 +2,9 @@
 Tier 2 integration : INV-176/177/179 — panne controlee : POST/GET/DELETE /api/chaos (admin),
 GET /internal/chaos/next et POST /internal/chaos/{id}/events (cle passerelle, leader seul).
 
-Patroni est simule par `urlopen` (motif de test_cluster_location_inv161.py) : 7 membres sains,
-leader node1 (OVH ; renumerotation du 2026-12-18, INV-204 : node2/node3 = Beaufort, node4..node7 = Izeron). La base SQLite est partagee avec les autres tests : les alarmes actives laissees
+Patroni est simule par `urlopen` (motif de test_cluster_location_inv161.py) : 5 membres sains,
+leader node1 (OVH ; renumerotation du 2026-12-18, INV-204 : node2/node3 = Beaufort, node4/node5 = Izeron ; jour du
+demenagement, INV-090 : votants node1, node4, node5, onsite-1/2 = node6/node7 retires). La base SQLite est partagee avec les autres tests : les alarmes actives laissees
 par eux sont mises de cote (resolved) le temps du test, puis restaurees.
 """
 import io
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.integration
 GATEWAY_KEY = os.environ.setdefault("GATEWAY_KEY", "test-gateway-key-cd")
 GW = {"X-Gateway-Key": GATEWAY_KEY}
 MEMBERS = [{"name": f"node{i}", "role": "leader" if i == 1 else "replica",
-            "state": "running" if i == 1 else "streaming", "host": f"10.99.0.{i}"} for i in range(1, 8)]
+            "state": "running" if i == 1 else "streaming", "host": f"10.99.0.{i}"} for i in range(1, 6)]
 UNFINISHED = ("pending", "claimed", "running")
 ALARM_BUSY = ("active", "escalated", "acknowledged")
 
@@ -110,20 +111,20 @@ def test_non_admin_forbidden(clean, client, user1_headers):
 def test_whole_izeron_refused_quorum(clean, client, admin_headers):
     r = client.post("/api/chaos", json={"nodes": "site:izeron", "mode": "stop", "minutes": 2}, headers=admin_headers)
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == "node6, node7 : quorum etcd perdu — refusé"
+    assert r.json()["detail"] == "node4, node5 : quorum etcd perdu — refusé"
     assert client.get("/api/chaos", headers=admin_headers).json() == []
 
 
-def test_node4_alone_accepted_and_izeron_with_node4_node5_still_refused(clean, client, admin_headers):
-    """2026-11-05 : node4/node5 (alarm-3/alarm-4) etiquetes Izeron, non votants."""
+def test_node4_alone_accepted_and_whole_izeron_still_refused(clean, client, admin_headers):
+    """Jour du demenagement (INV-090) : node4/node5 (alarm-3/alarm-4) votants d'Izeron ; un seul votant est permis."""
     r = client.post("/api/chaos", json={"nodes": "site:izeron", "mode": "stop", "minutes": 2}, headers=admin_headers)
-    assert r.status_code == 409 and r.json()["detail"] == "node6, node7 : quorum etcd perdu — refusé"
+    assert r.status_code == 409 and r.json()["detail"] == "node4, node5 : quorum etcd perdu — refusé"
     created = _request(client, admin_headers, nodes="node4")
     assert created["nodes"] == ["node4"] and created["status"] == "pending"
 
 
 def test_node4_missing_from_patroni_refused(clean, client, admin_headers, monkeypatch):
-    """alarm-3/alarm-4 (node4/node5) pas encore installes : le cluster n'est pas complet, aucun test (INV-176)."""
+    """Un membre de node_locations absent (alarm-3 eteinte) : le cluster n'est pas complet, aucun test (INV-176)."""
     monkeypatch.setitem(globals(), "MEMBERS", [m for m in MEMBERS if m["name"] != "node4"])
     r = client.post("/api/chaos", json={"nodes": "node2", "mode": "stop", "minutes": 2}, headers=admin_headers)
     assert r.status_code == 409 and r.json()["detail"] == "membre absent du cluster Patroni : node4"
@@ -154,7 +155,7 @@ def test_request_then_claim_once(clean, client, admin_headers):
     claimed = r.json()
     assert claimed["id"] == created["id"] and claimed["status"] == "claimed" and claimed["claimed_at"]
     assert claimed["nodes"] == ["node2", "node3"] and claimed["mode"] == "stop"
-    assert claimed["voters"] == ["node1", "node6", "node7"]  # etcd_voters, pour la sonde etcd du runner
+    assert claimed["voters"] == ["node1", "node4", "node5"]  # etcd_voters, pour la sonde etcd du runner
     assert client.get("/internal/chaos/next", headers=GW).json() is None
     assert _row(client, admin_headers, created["id"])["status"] == "claimed"
 
@@ -175,14 +176,14 @@ def test_internal_next_on_replica_503(clean, client, admin_headers):
 
 def test_voters_read_from_etcd_voters_config(clean, client, admin_headers):
     from backend.app.models import SystemConfig
-    clean.add(SystemConfig(key="etcd_voters", value="node6,node2,node3"))
+    clean.add(SystemConfig(key="etcd_voters", value="node4,node2,node3"))
     clean.commit()
     try:
         r = client.post("/api/chaos", json={"nodes": "site:beaufort", "mode": "stop", "minutes": 2}, headers=admin_headers)
         assert r.status_code == 409, r.text
         assert r.json()["detail"] == "node2, node3 : quorum etcd perdu — refusé"
-        created = _request(client, admin_headers, nodes="site:izeron")  # node6 seul voteur d'Izeron ici
-        assert created["nodes"] == ["node4", "node5", "node6", "node7"]  # alarm-3/4 etiquetes Izeron (INV-161)
+        created = _request(client, admin_headers, nodes="site:izeron")  # node4 seul voteur d'Izeron ici
+        assert created["nodes"] == ["node4", "node5"]  # alarm-3/4, seuls noeuds d'Izeron (INV-161)
     finally:
         clean.query(SystemConfig).filter(SystemConfig.key == "etcd_voters").delete()
         clean.commit()
@@ -202,7 +203,7 @@ def test_events_drive_status_timestamps_audit_and_alert_window(clean, client, ad
 
     log_event("alarm_created", alarm_id=None, title="pendant la panne")  # ce que le systeme fait pendant le test
     before_leader = len(_audits("chaos_leader_changed"))
-    r = client.post(ev, json={"kind": "leader_changed", "details": {"from": "node1", "to": "node6"}}, headers=GW)
+    r = client.post(ev, json={"kind": "leader_changed", "details": {"from": "node1", "to": "node4"}}, headers=GW)
     assert r.json()["status"] == "running"
     assert len(_audits("chaos_leader_changed")) == before_leader  # pas audite
 
@@ -211,12 +212,12 @@ def test_events_drive_status_timestamps_audit_and_alert_window(clean, client, ad
     assert r.json()["status"] == "running" and r.json()["restored_at"] is None  # la fenetre se ferme a restored
     assert any(d["chaos_id"] == cid and d["reason"] == "alarme en cours" for _, d in _audits("chaos_early_restore"))
 
-    r = client.post(ev, json={"kind": "restored", "details": {"leader_after": "node6", "restore_seconds": 42}}, headers=GW)
+    r = client.post(ev, json={"kind": "restored", "details": {"leader_after": "node4", "restore_seconds": 42}}, headers=GW)
     assert r.json()["status"] == "restored" and r.json()["restored_at"]
 
     row = _row(client, admin_headers, cid)
     assert [e["kind"] for e in row["events"]] == ["started", "leader_changed", "early_restore", "restored"]
-    assert row["events"][3]["details"] == {"leader_after": "node6", "restore_seconds": 42}
+    assert row["events"][3]["details"] == {"leader_after": "node4", "restore_seconds": 42}
     assert all(e["ts"] for e in row["events"])
     types = [a["event_type"] for a in row["alerts"]]
     assert "alarm_created" in types and not any(t.startswith("chaos_") for t in types)
