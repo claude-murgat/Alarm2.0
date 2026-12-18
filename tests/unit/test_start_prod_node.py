@@ -59,10 +59,11 @@ def run(h, node):
 VOTERS = (1, 6, 7)
 ETCD_HOSTS = "10.99.0.1:2379,10.99.0.6:2379,10.99.0.7:2379"
 ETCD_CLUSTER = "node1=http://10.99.0.1:2380,node6=http://10.99.0.6:2380,node7=http://10.99.0.7:2380"
-# Meme ordre physique qu'avant la renumerotation (INV-204) : pair du site d'abord (Beaufort, onsite), puis les
-# voteurs, puis les autres ; alarm-3/alarm-4 : les voteurs d'abord.
-PEERS = {1: (6, 7, 2, 3, 4, 5), 2: (3, 1, 6, 7, 4, 5), 3: (2, 1, 6, 7, 4, 5), 4: (1, 6, 7, 5, 2, 3),
-         5: (1, 6, 7, 4, 2, 3), 6: (7, 1, 2, 3, 4, 5), 7: (6, 1, 2, 3, 4, 5)}
+# INV-204 (amende le 2026-12-18, « meme site d'abord ») : le pair du site d'abord, puis OVH (node1), les autres
+# voteurs, le reste. alarm-3/alarm-4 (node4/node5) : leur pair d'Izeron, puis OVH ; onsite-1/2 (Izeron Legacy,
+# retires le jour du demenagement) apres OVH, comme pour alarm-1/alarm-2.
+PEERS = {1: (6, 7, 2, 3, 4, 5), 2: (3, 1, 6, 7, 4, 5), 3: (2, 1, 6, 7, 4, 5), 4: (5, 1, 6, 7, 2, 3),
+         5: (4, 1, 6, 7, 2, 3), 6: (7, 1, 2, 3, 4, 5), 7: (6, 1, 2, 3, 4, 5)}
 
 
 def env_of(node):

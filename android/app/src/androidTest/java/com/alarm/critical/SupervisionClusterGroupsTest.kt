@@ -21,8 +21,8 @@ import org.junit.runner.RunWith
 import retrofit2.Response
 
 /**
- * INV-ANDROID-011 (decision du proprietaire 2026-11-05) : un seul cluster, affiche en groupes
- * Izeron, Beaufort, OVH puis « Legacy (Izeron) » en dernier. Groupe = `group` s'il est non vide,
+ * INV-ANDROID-011 (decision du proprietaire 2026-11-05, ordre amende le 2026-12-18) : un seul cluster,
+ * affiche en groupes OVH, Beaufort, Izeron puis « Legacy (Izeron) » en dernier. Groupe = `group` s'il est non vide,
  * sinon « Legacy (Izeron) » si `retiring`, sinon le lieu.
  */
 @RunWith(AndroidJUnit4::class)
@@ -65,12 +65,12 @@ class SupervisionClusterGroupsTest {
 
     /** Les 4 en-tetes, dans l'ordre ; alarm-3 sous Izeron, onsite-1 sous Legacy (Izeron) (dernier groupe). */
     private fun groupsInOrder() {
-        listOf("Izeron", "Beaufort", "OVH", "Legacy (Izeron)").forEach { shown(it) }
-        above("Izeron", "Beaufort")
-        above("Beaufort", "OVH")
-        above("OVH", "Legacy (Izeron)")
+        listOf("OVH", "Beaufort", "Izeron", "Legacy (Izeron)").forEach { shown(it) }
+        above("OVH", "Beaufort")
+        above("Beaufort", "Izeron")
+        above("Izeron", "Legacy (Izeron)")
         above("Izeron", "alarm-3 · node6 · Izeron")
-        above("alarm-3 · node6 · Izeron", "Beaufort")
+        above("alarm-3 · node6 · Izeron", "Legacy (Izeron)")
         above("Legacy (Izeron)", "onsite-1 · node1 · Izeron · bientôt obsolète")
         above("onsite-1 · node1 · Izeron · bientôt obsolète", stats)
     }
@@ -80,32 +80,34 @@ class SupervisionClusterGroupsTest {
         open()  // backend du 2026-11-05 : `retiring` et `location`, pas encore `group`
 
         groupsInOrder()
-        above("Beaufort", "alarm-1 · node4 · Beaufort")
-        above("alarm-1 · node4 · Beaufort", "OVH")
         above("OVH", "vps-1560caaa · node3 · OVH")
-        above("vps-1560caaa · node3 · OVH", "Legacy (Izeron)")
+        above("vps-1560caaa · node3 · OVH", "Beaufort")
+        above("Beaufort", "alarm-1 · node4 · Beaufort")
+        above("alarm-1 · node4 · Beaufort", "Izeron")
     }
 
     @Test
     fun groupes_du_backend_champ_group() {
         // `retiring` absent : seul `group` peut placer onsite-1 sous « Legacy (Izeron) ».
-        // alarm-4 : `group` vide -> calcule (son lieu, Izeron).
+        // alarm-2 : `group` vide -> calcule (son lieu, Beaufort ; un groupe "" irait apres Izeron).
         open(cluster(
             ClusterMember("node1", "leader", "running", "izeron", "onsite-1", group = "Legacy (Izeron)"),
             ClusterMember("node2", "replica", "streaming", "izeron", "onsite-2", group = "Legacy (Izeron)"),
             ClusterMember("node3", "replica", "streaming", "ovh", "vps-1560caaa", group = "OVH"),
             ClusterMember("node4", "replica", "streaming", "beaufort", "alarm-1", group = "Beaufort"),
-            ClusterMember("node5", "sync_standby", "streaming", "beaufort", "alarm-2", group = "Beaufort"),
+            ClusterMember("node5", "sync_standby", "streaming", "beaufort", "alarm-2", group = ""),
             ClusterMember("node6", "replica", "streaming", "izeron", "alarm-3", group = "Izeron"),
-            ClusterMember("node7", "replica", "streaming", "izeron", "alarm-4", group = ""),
+            ClusterMember("node7", "replica", "streaming", "izeron", "alarm-4", group = "Izeron"),
         ))
 
-        listOf("Izeron", "Beaufort", "OVH", "Legacy (Izeron)").forEach { shown(it) }
-        above("Izeron", "Beaufort")
-        above("Beaufort", "OVH")
-        above("OVH", "Legacy (Izeron)")
-        above("Izeron", "alarm-3 · node6 · Izeron")
-        above("alarm-4 · node7 · Izeron", "Beaufort")
+        listOf("OVH", "Beaufort", "Izeron", "Legacy (Izeron)").forEach { shown(it) }
+        above("OVH", "Beaufort")
+        above("Beaufort", "Izeron")
+        above("Izeron", "Legacy (Izeron)")
+        above("Beaufort", "alarm-2 · node5 · Beaufort")
+        above("alarm-2 · node5 · Beaufort", "Izeron")
+        above("Izeron", "alarm-4 · node7 · Izeron")
+        above("alarm-4 · node7 · Izeron", "Legacy (Izeron)")
         above("Legacy (Izeron)", "onsite-1 · node1 · Izeron")
         above("onsite-1 · node1 · Izeron", stats)
     }
@@ -119,12 +121,13 @@ class SupervisionClusterGroupsTest {
             ClusterMember("node6", "replica", "streaming", "izeron"),
         ))
 
-        listOf("Izeron", "Beaufort", "OVH").forEach { shown(it) }
-        above("Izeron", "Beaufort")
-        above("Beaufort", "OVH")
+        listOf("OVH", "Beaufort", "Izeron").forEach { shown(it) }
+        above("OVH", "Beaufort")
+        above("Beaufort", "Izeron")
+        above("Beaufort", "node4 · Beaufort")
+        above("node4 · Beaufort", "Izeron")
         above("Izeron", "node1 · Izeron")
-        above("node1 · Izeron", "Beaufort")
-        above("node6 · Izeron", "Beaufort")
+        above("Izeron", "node6 · Izeron")
         onView(withText("Legacy (Izeron)")).check(doesNotExist())
     }
 }
