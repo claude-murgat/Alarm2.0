@@ -46,7 +46,7 @@
         .badge.oncall { background: #431407; color: #fb923c; margin-left: 6px; letter-spacing: .03em; }
         tr.oncall { background: #f973161a; }
         tr.oncall td:first-child { box-shadow: inset 3px 0 0 #f97316; }
-        /* INV-161 : en-tete de groupe (Izeron, Beaufort, OVH, Legacy (Izeron) separe en dernier) */
+        /* INV-161 : en-tete de groupe (OVH, Beaufort, Izeron, Legacy (Izeron) separe en dernier) */
         tr.group-row td { font-weight: 600; color: #94a3b8; background: #33415533; }
         tr.group-row.legacy td { color: #f59e0b; border-top: 2px solid #f59e0b; }
         /* INV-161 (2026-11-06) : onglet Cluster, une carte par groupe ; couleur du site = --site (bordure, texte de la puce), --site-bg (fond de la puce) */
@@ -943,9 +943,9 @@
         const nodeLabel = (machine, name) => machine && machine !== name ? `${machine} · ${name}` : (name || '-');
         const retiringBadge = r => r ? ' <span class="badge retiring">bientôt obsolète</span>' : '';
         // INV-161 : groupes d'affichage (`group` de l'API, memes libelles et ordre que l'app Android) :
-        // Izeron, Beaufort, OVH, autres, « Legacy (Izeron) » en dernier ; noeuds tries par nom -> [[groupe, [noeuds]], ...]
+        // OVH, Beaufort, Izeron (2026-12-18), autres, « Legacy (Izeron) » en dernier ; noeuds tries par nom -> [[groupe, [noeuds]], ...]
         const LEGACY_GROUP = 'Legacy (Izeron)';
-        const groupRank = g => g === LEGACY_GROUP ? 9 : (['Izeron', 'Beaufort', 'OVH'].indexOf(g) + 1 || 4);
+        const groupRank = g => g === LEGACY_GROUP ? 9 : (['OVH', 'Beaufort', 'Izeron'].indexOf(g) + 1 || 4);
         const byGroup = list => {
             const groups = {};
             [...list].sort((a, b) => a.name.localeCompare(b.name)).forEach(n => (groups[n.group || '-'] = groups[n.group || '-'] || []).push(n));

@@ -876,7 +876,7 @@ class TestClusterTab:
                 _member("node4", "alarm-1", "Beaufort", role="leader", state="running"),
                 _member("node6", "alarm-3", "Izeron"),
             ]}
-    CARDS = {"Izeron": ["node6", "node7"], "Beaufort": ["node4", "node5"], "OVH": ["node3"],
+    CARDS = {"OVH": ["node3"], "Beaufort": ["node4", "node5"], "Izeron": ["node6", "node7"],
              "Legacy (Izeron)": ["node1", "node2"]}
 
     CLUSTER = {"local_node": "node6", "local_machine": "alarm-3", "local_role": "secondary", "local_location": "izeron",
@@ -922,8 +922,8 @@ class TestClusterTab:
         expect(row("node9").locator("td[data-label='Nœud']")).to_have_text("node9")  # machine inconnue : le nom seul
 
     def test_one_card_per_group_in_order_with_its_machines(self, dashboard: Page):
-        """Ordre du contrat avec l'app Android (PR #297) : Izeron, Beaufort, OVH, « Legacy (Izeron) » en
-        dernier ; titre de carte = le groupe ; chaque machine dans la carte de son groupe, triées par nom."""
+        """Ordre du contrat avec l'app Android (PR #297, amendé le 2026-12-18) : OVH, Beaufort, Izeron,
+        « Legacy (Izeron) » en dernier ; titre de carte = le groupe ; chaque machine dans la carte de son groupe, triées par nom."""
         self._open(dashboard, self.PROD)
         cards = dashboard.locator("#clusterMembers .site-card")
         expect(cards).to_have_count(4)
@@ -948,7 +948,7 @@ class TestClusterTab:
     def test_other_label_card_is_grey_before_legacy(self, dashboard: Page):
         self._open(dashboard)
         cards = dashboard.locator("#clusterMembers .site-card")
-        assert [c.get_attribute("data-group") for c in cards.all()] == ["Izeron", "Beaufort", "Lieu inconnu", "Legacy (Izeron)"]
+        assert [c.get_attribute("data-group") for c in cards.all()] == ["Beaufort", "Izeron", "Lieu inconnu", "Legacy (Izeron)"]
         expect(self._card(dashboard, "Lieu inconnu")).to_have_class(re.compile(r"\bsite-other\b"))
 
     def test_card_summary_says_leader_only_where_it_is(self, dashboard: Page):
@@ -1747,9 +1747,9 @@ class TestResiliencePanel:
         expect(card).to_contain_text("Résilience")
         expect(card.locator("#resilienceNodes tr[data-node]")).to_have_count(6)
         row = lambda name: card.locator(f"#resilienceNodes tr[data-node='{name}']")  # noqa: E731
-        # INV-161 (2026-11-05) : groupes d'affichage, « Legacy (Izeron) » en dernier
-        expect(card.locator("#resilienceNodes tr.group-row")).to_have_text(["Izeron", "Beaufort", "OVH", "Legacy (Izeron)"])
-        expect(card.locator("#resilienceNodes tr").nth(1)).to_have_attribute("data-node", "node6")
+        # INV-161 (amendé le 2026-12-18) : groupes d'affichage OVH, Beaufort, Izeron, « Legacy (Izeron) » en dernier
+        expect(card.locator("#resilienceNodes tr.group-row")).to_have_text(["OVH", "Beaufort", "Izeron", "Legacy (Izeron)"])
+        expect(card.locator("#resilienceNodes tr").nth(1)).to_have_attribute("data-node", "node3")
         expect(card.locator("#resilienceNodes tr").last).to_have_attribute("data-node", "node2")
         node3 = row("node3")
         expect(node3.locator("td[data-label='Nœud']")).to_have_text("OVH · node3")
@@ -1860,9 +1860,9 @@ class TestChaosConfirm:
         izeron = sel.locator("option[value='site:izeron']")
         expect(izeron).to_have_text("Site Izeron (node1, node2, node6) — quorum")
         expect(izeron).to_be_disabled()
-        # INV-161 (2026-11-05) : un <optgroup> par groupe d'affichage, Legacy en dernier, puis les sites entiers
+        # INV-161 (amendé le 2026-12-18) : un <optgroup> par groupe d'affichage, Legacy en dernier, puis les sites entiers
         labels = sel.locator("optgroup").evaluate_all("gs => gs.map(g => g.label)")
-        assert labels == ["Izeron", "Beaufort", "OVH", "Legacy (Izeron)", "Sites entiers"], labels
+        assert labels == ["OVH", "Beaufort", "Izeron", "Legacy (Izeron)", "Sites entiers"], labels
         expect(sel.locator("optgroup[label='Legacy (Izeron)'] option")).to_have_count(2)
         expect(sel.locator("optgroup[label='Izeron'] option[value='node6']")).to_have_count(1)
         expect(sel.locator("optgroup[label='Sites entiers'] option[value='site:beaufort']")).to_be_enabled()

@@ -15,7 +15,7 @@ class SupervisionActivity : MenuScreenActivity("Supervision") {
         if (cluster == null) row("État du cluster indisponible")
         // Un seul cluster, en groupes : `group` du backend, sinon Legacy si `retiring`, sinon le lieu
         val legacy = "Legacy (Izeron)"
-        val order = listOf("Izeron", "Beaufort", "OVH")  // puis tout autre groupe, Legacy en dernier
+        val order = listOf("OVH", "Beaufort", "Izeron")  // puis tout autre groupe, Legacy en dernier (ordre du 2026-12-18)
         cluster?.members.orEmpty()
             .groupBy { m -> m.group?.takeIf { it.isNotBlank() } ?: if (m.retiring == true) legacy else place(m.location) }
             .entries.sortedBy { (g, _) -> if (g == legacy) order.size + 1 else order.indexOf(g).takeIf { it >= 0 } ?: order.size }
